@@ -1,4 +1,25 @@
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+const syntax = {
+  postgres: /(?<comment>--[^\n]*|\/\*[\s\S]*?\*\/)|(?<string>'(?:''|[^'])*'|"(?:""|[^"])*")|(?<keyword>\b(?:SELECT|FROM|WHERE|AND|OR|NOT|NULL|TRUE|FALSE|IS|IN|AS|JOIN|ON|LEFT|RIGHT|INNER|OUTER|GROUP|HAVING|BY|ORDER|ASC|DESC|LIMIT|OFFSET|WITH|INSERT|INTO|VALUES|UPDATE|SET|DELETE|RETURNING|EXPLAIN|DISTINCT|BETWEEN|LIKE|ILIKE|DATE|INTERVAL|CASE|WHEN|THEN|ELSE|END|UNION|ALL|DEFAULT|EXISTS)\b)|(?<number>\b\d+(?:\.\d+)?\b)|(?<function>\b\w+(?=\s*\())/gi,
+  mongo: /(?<comment>\/\/[^\n]*|\/\*[\s\S]*?\*\/)|(?<string>"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*')|(?<keyword>\$[\w]+|\b(?:db|true|false|null)\b)|(?<number>\b\d+(?:\.\d+)?\b)|(?<function>\b\w+(?=\s*\())/g,
+  json: /(?<key>"(?:\\.|[^"\\])*"(?=\s*:))|(?<string>"(?:\\.|[^"\\])*")|(?<number>-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)|(?<keyword>\b(?:true|false|null)\b)/gi,
+};
+function highlight(source, language) {
+  let html = '', offset = 0;
+  for (const match of source.matchAll(syntax[language])) {
+    const token = Object.keys(match.groups).find(name => match.groups[name] !== undefined);
+    html += escape(source.slice(offset, match.index));
+    html += `<span class="syntax-${token}">${escape(match[0])}</span>`;
+    offset = match.index + match[0].length;
+  }
+  return html + escape(source.slice(offset));
+}
+function codeBlock(source, language) {
+  return `<pre class="code-block"><code>${highlight(source, language)}</code></pre>`;
+}
+function resultPreview(preview, expanded = false) {
+  return `<details${expanded ? ' open' : ''}><summary>Result preview (${preview.length})</summary>${codeBlock(JSON.stringify(preview, null, 2), 'json')}</details>`;
+}
 const names = { postgres: 'PostgreSQL', mongo: 'MongoDB' };
 const ms = value => Number.isFinite(value) ? `${value.toLocaleString(undefined, { maximumFractionDigits: 3 })} ms` : '—';
 const operationTitle = row => row.queryId === 'insert' ? `Insert ${row.recordsPerEntity.toLocaleString()} per entity` : queries.find(query => query.id === row.queryId)?.title || row.queryId;
@@ -64,12 +85,12 @@ function renderJob(job) {
       const custom = operation.queryId === 'custom';
       html += `<p>${operation.rows.toLocaleString()} ${custom ? 'rows / documents' : operation.queryId.startsWith('find') ? 'rows / documents returned' : 'rows / documents matched'} · Database: <strong>${ms(operation.databaseMs)}</strong>${custom ? '' : ` · Embedded sync: ${ms(operation.syncMs)}`} · Total: ${ms(operation.totalMs)}</p><p class="muted">${custom ? `Command: ${escape(operation.command)} · Transaction ${operation.committed ? 'committed' : 'rolled back'}.` : operation.committed ? 'Changes committed.' : 'No changes kept.'}${operation.modified !== null ? ` MongoDB modified ${operation.modified} documents.` : ''}${custom ? '' : ` · Benchmark index ${operation.indexEnabled ? 'on' : 'off'}`}</p>`;
       if (operation.expectedError) html += `<p><strong>Rejected as expected (${escape(operation.expectedError.code)})</strong></p><pre>${escape(operation.expectedError.message)}</pre>`;
-      if (custom) html += `<details><summary>Executed query</summary><pre>${escape(result.request[operation.database === 'postgres' ? 'sql' : 'mongo'])}</pre></details>`;
-      if (operation.preview.length) html += `<details><summary>Result preview (${operation.preview.length})</summary><pre>${escape(JSON.stringify(operation.preview, null, 2))}</pre></details>`;
-      const cell = document.querySelector(`[data-result="${operation.queryId}-${operation.database}"]`);
-      if (cell) cell.textContent = operation.expectedError
-        ? `Rejected as expected (${operation.expectedError.code}) · ${ms(operation.databaseMs)} database · ${ms(operation.totalMs)} total`
-        : `${ms(operation.databaseMs)} database · ${ms(operation.totalMs)} total · ${operation.rows.toLocaleString()} rows`;
+      if (custom) {
+        const source = result.request[operation.database === 'postgres' ? 'sql' : 'mongo'];
+        html += `<details><summary>Executed query</summary>${codeBlock(source, operation.database)}</details>`;
+      }
+      if (operation.preview.length) html += resultPreview(operation.preview);
+      renderQueryResult(operation);
     } else html += `<p><strong>${ms(operation.durationMs)}</strong>${operation.totalRecords ? ` · ${operation.recordsPerEntity.toLocaleString()} per entity / ${operation.totalRecords.toLocaleString()} total records` : ''}${operation.enabled !== undefined ? ` · Benchmark index ${operation.enabled ? 'enabled' : 'disabled'}` : ''}</p>`;
     html += '</div>';
   }
@@ -92,7 +113,7 @@ function renderJob(job) {
       return `<tr><td>${names[row.database]}</td><td>${escape(operationTitle(row))}</td><td>${ms(row.databaseMs?.avg)}</td><td>${ms(indexed?.databaseMs?.avg)}</td><td>${ratio}</td></tr>`;
     }).join('')}</tbody></table></div></details>`;
   }
-  html += `<details><summary>Full result JSON</summary><pre>${escape(JSON.stringify(job, null, 2))}</pre></details>`;
+  html += `<details><summary>Full result JSON</summary>${codeBlock(JSON.stringify(job, null, 2), 'json')}</details>`;
   document.querySelector('#job-result').innerHTML = html;
   const metric = document.querySelector('#comparison-metric');
   if (metric) metric.onchange = event => { comparisonMetric = event.target.value; renderJob(job); document.querySelector('#comparison-metric').focus(); };
@@ -127,8 +148,20 @@ async function start(body) {
   try { const job = await api('jobs', body); renderJob(job); watch(job.id); }
   catch (error) { lock(false); fail(error); }
 }
+function renderQueryResult(operation) {
+  const cell = document.querySelector(`[data-result="${operation.queryId}-${operation.database}"]`);
+  if (!cell) return;
+  const timing = `${ms(operation.databaseMs)} database · ${ms(operation.totalMs)} total`;
+  const status = operation.expectedError
+    ? `Rejected as expected (${operation.expectedError.code}) · ${timing}`
+    : `${timing} · ${operation.rows.toLocaleString()} rows / documents`;
+  const preview = operation.preview.length || operation.queryId === 'custom' || operation.queryId.startsWith('find');
+  cell.innerHTML = `<p class="muted">${escape(status)}</p>${operation.expectedError
+    ? `<pre>${escape(operation.expectedError.message)}</pre>`
+    : preview ? resultPreview(operation.preview, true) : ''}`;
+}
 function renderQueries() {
-  document.querySelector('#queries').innerHTML = queries.map(query => `<article class="panel query"><div class="section-header"><h3>${escape(query.title)}</h3><button data-both="${query.id}" data-action>Run both</button></div><div class="code-pair">${Object.keys(names).map(database => `<div><div class="section-header"><strong>${names[database]}</strong><button data-query="${query.id}" data-db="${database}" data-action>Run</button></div><pre><code>${escape(database === 'postgres' ? query.sql : query.mongo)}</code></pre><p class="muted" data-result="${query.id}-${database}">Not run yet.</p></div>`).join('')}</div></article>`).join('');
+  document.querySelector('#queries').innerHTML = queries.map(query => `<article class="panel query"><div class="section-header"><h3>${escape(query.title)}</h3><button data-both="${query.id}" data-action>Run both</button></div><div class="code-pair">${Object.keys(names).map(database => `<div><div class="section-header"><strong>${names[database]}</strong><button data-query="${query.id}" data-db="${database}" data-action>Run</button></div><div class="preset-source">${codeBlock(database === 'postgres' ? query.sql : query.mongo, database)}</div><div data-result="${query.id}-${database}" aria-live="polite"><p class="muted">Not run yet.</p></div></div>`).join('')}</div></article>`).join('');
   const run = (target, queryId) => {
     const commit = document.querySelector('#commit-mode').value === 'commit';
     if (commit && ['update', 'delete'].includes(queries.find(query => query.id === queryId).kind) && !window.confirm(`Apply this ${queryId} operation to ${target === 'both' ? 'both databases' : names[target]}? Changes will be kept.`)) return;
@@ -147,18 +180,29 @@ function setupEditors() {
     if (typeof drafts.mongo === 'string') mongo.value = drafts.mongo;
   } catch {}
   const save = () => { try { localStorage.setItem('zoo-query-drafts', JSON.stringify({ sql: sql.value, mongo: mongo.value })); } catch {} };
-  sql.oninput = mongo.oninput = save;
+  const editors = [[sql, 'postgres'], [mongo, 'mongo']];
+  const updateEditor = (editor, language) => {
+    editor.previousElementSibling.innerHTML = `<span>${highlight(editor.value, language)}</span>\n`;
+  };
+  for (const [editor, language] of editors) {
+    const backdrop = editor.previousElementSibling;
+    editor.onscroll = () => {
+      backdrop.scrollTop = editor.scrollTop;
+      backdrop.scrollLeft = editor.scrollLeft;
+    };
+    editor.oninput = () => { updateEditor(editor, language); editor.onscroll(); save(); };
+    updateEditor(editor, language);
+  }
   document.querySelector('#custom-preset').innerHTML += queries.map(query => `<option value="${query.id}">${escape(query.title)}</option>`).join('');
   document.querySelector('#load-custom-preset').onclick = () => {
     const query = queries.find(query => query.id === document.querySelector('#custom-preset').value);
-    if (query) { sql.value = query.sql; mongo.value = query.mongo; save(); }
+    if (query) { sql.value = query.sql; mongo.value = query.mongo; for (const [editor] of editors) editor.oninput(); }
   };
   const run = async target => {
     const commit = document.querySelector('#custom-commit-mode').value === 'commit';
     if (commit && !window.confirm(`Commit the raw query to ${target === 'both' ? 'both databases' : names[target]}? Embedded copies are not synchronized for raw MongoDB writes.`)) return;
     const body = { action: 'custom', target, commit, ...(target !== 'mongo' ? { sql: sql.value } : {}), ...(target !== 'postgres' ? { mongo: mongo.value } : {}) };
     await start(body);
-    document.querySelector('#job-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   for (const target of ['postgres', 'mongo', 'both']) document.querySelector(`#run-custom-${target}`).onclick = () => run(target);
   for (const [editor, target] of [[sql, 'postgres'], [mongo, 'mongo']]) editor.onkeydown = event => {
