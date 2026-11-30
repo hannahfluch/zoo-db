@@ -270,3 +270,51 @@ Custom queries have three independent editors and a shared **Run all three** but
 The frontend always discards custom-query writes after measuring; no transaction
 selector is needed. API clients can send a separate `mongoRef` expression; older
 clients that only send `mongo` retain the shared-expression fallback.
+
+## Live Grafana dashboard
+
+The existing benchmark UI remains the place to configure and start tests. **Open
+in Grafana** opens the overview in another tab. **Open this run in Grafana** opens
+that job's run ID and time range, including while it is running. Grafana is served
+at `/grafana/` through the benchmark frontend, so no additional host ports are used.
+
+Compose provisions Grafana and a separate InfluxDB metrics store automatically.
+k6 streams samples every second; Grafana refreshes every five seconds. Measured
+suite samples begin **after warm-up**, and an operation emits its timing only when
+it finishes. A 20-second database operation therefore produces a point after those
+20 seconds, rather than artificial partial durations. The run status is visible
+during warm-up. Individual insert, preset query and custom-query jobs publish each
+completed database operation too. Reset and index-setup jobs publish status only.
+
+The dashboard includes database-call and full-operation durations, p95 per time
+interval, completed requests per second, failed k6 requests, insert generation
+time, and a comparison over the selected time range. Use the run, database,
+operation, index, source and insert-batch-size filters. Different runs and index
+phases remain separate series. The insert-batch-size tag describes the suite's
+configured insert workload, not the existing number of records read by queries.
+Select the same operation and comparable datasets when comparing timings.
+
+The existing k6 summary metrics and downloadable results are preserved. InfluxDB
+stores individual samples for 30 days in the `zoo_metrics` Docker volume; history
+survives app restarts and the UI's database reset. Metrics from before this feature
+was enabled are not backfilled. The dashboard lives in
+`monitoring/grafana/dashboards/zoo-benchmarks.json` and is provisioned on startup.
+
+No login is needed for the local read-only Grafana view. InfluxDB and Grafana have
+no published host ports. Grafana's optional administrator login is `admin`, with
+`GRAFANA_ADMIN_PASSWORD` from `.env`. If using a hostname other than localhost,
+set `GRAFANA_ROOT_URL` to the full public URL ending in `/grafana/`. The default
+honors `BENCHMARK_PORT`. Outside Compose, set `BENCHMARK_INFLUX_URL` to an InfluxDB
+1.x endpoint including the database path to enable streaming (for example
+`http://localhost:8086/zoo_benchmarks`); otherwise it is disabled.
+
+Manual telemetry is written after measured operations; k6 publishes asynchronously.
+Monitoring still uses shared CPU, memory and I/O, so use the same monitoring setup
+for all comparisons. Reporting errors do not change database-operation results;
+manual reporting errors appear in the job, and k6 output errors are recorded in its
+phase log. An interrupted backend can leave a run marked Running; the last sample
+time indicates when measurements stopped. Grafana only provides timing data here,
+not CPU/RAM metrics, which would require additional collectors.
+
+References: [k6 InfluxDB output](https://grafana.com/docs/k6/latest/results-output/real-time/influxdb/),
+[Grafana provisioning](https://grafana.com/docs/grafana/latest/administration/provisioning/).

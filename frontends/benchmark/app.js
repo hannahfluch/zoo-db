@@ -65,12 +65,18 @@ function renderHistory() {
   document.querySelector('#history').innerHTML = jobs.length ? `<div class="scroll"><table><thead><tr><th>Started</th><th>Operation</th><th>Status</th><th>Total runtime</th><th></th></tr></thead><tbody>${jobs.map(job => `<tr><td>${escape(new Date(job.startedAt).toLocaleString())}</td><td>${escape(job.action)}</td><td>${escape(job.status)}</td><td>${formatDuration(job.durationMs)}</td><td><button data-job="${job.id}">View result</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No runs recorded.</p>';
   document.querySelectorAll('[data-job]').forEach(button => button.onclick = () => { renderJob(jobs.find(job => job.id === button.dataset.job)); document.querySelector('#job-panel').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
 }
+function grafanaRunUrl(job) {
+  const params = new URLSearchParams({ orgId: '1', 'var-run_id': job.id, from: String(Date.parse(job.startedAt) - 10000), to: job.finishedAt ? String(Date.parse(job.finishedAt) + 10000) : 'now', refresh: '5s' });
+  return `/grafana/d/zoo-benchmarks/zoo-benchmarks?${params}`;
+}
 function renderJob(job) {
+  document.querySelector('#job-grafana').href = grafanaRunUrl(job);
   document.querySelector('#job-panel').hidden = false;
   document.querySelector('#job-title').textContent = `${job.action} · ${job.status}`;
   document.querySelector('#job-progress').textContent = `${job.progress}${job.durationMs !== undefined ? ` · ${formatDuration(job.durationMs)} total` : ''}`;
   const result = job.result || {};
   let html = job.error ? `<div class="error">${escape(job.error)}<p>Inspect the recorded operations below for any completed writes.</p></div>` : '';
+  if (job.telemetryError) html += `<p class="error">Grafana reporting: ${escape(job.telemetryError)}. Benchmark results remain available here.</p>`;
   if (result.generationMs !== undefined) html += `<p class="muted">Data generation: ${formatDuration(result.generationMs)} · Planner statistics: ${formatDuration(result.analyzeMs)}</p>`;
   if (job.action === 'custom') html += '<p class="muted">Custom query results</p><div class="custom-results">';
   for (const operation of result.operations || []) {

@@ -221,3 +221,14 @@ batch, or import PostgreSQL into the empty referencing database with
 `docker compose exec backend bun run seed:mongo-ref`.
 See [model details](docs/mongodb-structure.md#separate-referencing-model) and
 [benchmark methodology](docs/benchmark.md#three-way-comparison-with-referencing).
+
+### Live Grafana view
+
+Keep using the benchmark frontend to start tests, then click **Open in Grafana**
+or **Open this run in Grafana**. k6 streams samples while it runs; charts refresh
+every five seconds and retain 30 days of history. The dashboard and data source
+are provisioned automatically by Compose, with no extra host ports or viewer login.
+Grafana is available at `http://localhost:8081/grafana/` with the default ports.
+See [live dashboard details](docs/benchmark.md#live-grafana-dashboard) for timing,
+filters, retention and configuration. After pulling these changes, rebuild with
+`docker compose up --build -d` when you are ready to start the project.

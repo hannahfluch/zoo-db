@@ -9,7 +9,7 @@
 </head>
 <body>
   <main>
-    <header><h1>Test / benchmark</h1><button id="refresh">Refresh</button></header>
+    <header><h1>Test / benchmark</h1><div class="actions"><a class="button" id="open-grafana" href="/grafana/d/zoo-benchmarks/zoo-benchmarks?orgId=1&amp;refresh=5s" target="_blank" rel="noopener noreferrer">Open in Grafana ↗</a><button id="refresh">Refresh</button></div></header>
     <div id="error" role="alert" hidden></div>
     <section class="panel"><h2>Databases</h2><div id="state" role="status">Loading…</div></section>
     <div class="controls">
@@ -36,7 +36,7 @@
         <h2>k6 benchmark suite</h2>
         <form id="suite-form">
           <label>Database<select name="target"><option value="all">All three</option><option value="both">PostgreSQL + embedded</option><option value="postgres">PostgreSQL</option><option value="mongo">MongoDB embedded</option><option value="mongoRef">MongoDB referencing</option></select></label>
-          <label>Workload<select name="workload"><option value="all">Inserts and all seven queries</option><option value="inserts">Inserts only</option><option value="queries">Queries only</option></select></label>
+          <label>Workload<select name="workload"><option value="all">Inserts and all queries</option><option value="inserts">Inserts only</option><option value="queries">Queries only</option></select></label>
           <div class="pair"><label>Insert records per entity<select name="insertCount"><option>100</option><option selected>1000</option><option>100000</option></select></label><label>Insert random seed<input name="seed" type="number" min="0" max="4294967295" value="42" required></label></div>
           <label>Benchmark index<select name="indexes"><option value="both">Compare without / with index</option><option value="off">Without index</option><option value="on">With index</option></select></label>
           <div class="pair"><label>Iterations<input name="iterations" type="number" min="1" max="100" value="5" required></label><label>Virtual users<input name="vus" type="number" min="1" max="20" value="1" required></label></div>
@@ -46,7 +46,7 @@
         </form>
       </section>
     </div>
-    <section class="panel" id="job-panel" hidden aria-live="polite"><h2 id="job-title">Operation</h2><p id="job-progress"></p><div id="job-result"></div></section>
+    <section class="panel" id="job-panel" hidden aria-live="polite"><div class="section-header"><h2 id="job-title">Operation</h2><a class="button" id="job-grafana" target="_blank" rel="noopener noreferrer">Open this run in Grafana ↗</a></div><p id="job-progress"></p><div id="job-result"></div></section>
     <section class="panel" id="custom-query-section">
       <div class="section-header"><h2>Custom queries</h2><div class="actions"><select id="custom-preset" aria-label="Preset to load"><option value="">Choose a preset…</option></select><button id="load-custom-preset" data-action>Load into editors</button></div></div>
       <p class="muted">Edit and run SQL or MongoDB collection expressions. Runs record runtime and show up to 25 result rows/documents. Changes made by custom queries are discarded after measuring.</p>

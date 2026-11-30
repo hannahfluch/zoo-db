@@ -44,6 +44,7 @@ services:
   backend:
     build: ./backend
     environment:
+      BENCHMARK_INFLUX_URL: http://influxdb:8086/zoo_benchmarks
       PGHOST: db
       PGDATABASE: zoo
       PGUSER: zoo
@@ -55,6 +56,8 @@ services:
       db:
         condition: service_healthy
       mongo:
+        condition: service_healthy
+      influxdb:
         condition: service_healthy
     ports:
       - "127.0.0.1:${API_PORT:-3000}:3000"
@@ -83,6 +86,8 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+      grafana:
+        condition: service_started
     ports:
       - "127.0.0.1:${BENCHMARK_PORT:-8081}:80"
     healthcheck:
@@ -91,7 +96,42 @@ services:
       timeout: 5s
       retries: 10
 
+  influxdb:
+    image: influxdb:1.8.10
+    environment:
+      INFLUXDB_DB: zoo_benchmarks
+      INFLUXDB_REPORTING_DISABLED: "true"
+    volumes:
+      - zoo_metrics:/var/lib/influxdb
+      - ./monitoring/influxdb/retention.iql:/docker-entrypoint-initdb.d/retention.iql:ro
+    healthcheck:
+      test: ["CMD", "influx", "-execute", "SHOW DATABASES"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  grafana:
+    image: grafana/grafana:12.3.0
+    environment:
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:${BENCHMARK_PORT:-8081}/grafana/}
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-zoo_grafana_local_password}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    depends_on:
+      influxdb:
+        condition: service_healthy
+    volumes:
+      - zoo_grafana:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
 volumes:
   zoo_data:
   zoo_mongo_data:
   zoo_mongo_config:
+  zoo_metrics:
+  zoo_grafana:

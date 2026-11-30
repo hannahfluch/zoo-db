@@ -93,3 +93,6 @@ summary { cursor: pointer; font-size: 13px; color: #526357; }
 }
 
 .timing-bar.mongoRef, .legend-dot.mongoRef { background: #9b6bd3; }
+
+a.button { display: inline-flex; align-items: center; border: 1px solid #dfe4e0; border-radius: 5px; padding: 9px 13px; background: white; color: #31483c; text-decoration: none; }
+a.button:hover { background: #edf2ee; }

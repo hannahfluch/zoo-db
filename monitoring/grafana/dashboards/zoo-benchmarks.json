@@ -1,0 +1,680 @@
+{
+  "uid": "zoo-benchmarks",
+  "title": "Zoo benchmarks",
+  "description": "Live and historical PostgreSQL, embedded MongoDB and referencing MongoDB benchmarks.",
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "tags": [
+    "zoo",
+    "k6",
+    "benchmarks"
+  ],
+  "timezone": "browser",
+  "refresh": "5s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "5s",
+      "10s",
+      "30s",
+      "1m"
+    ]
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "run_id",
+        "label": "Run",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "zoo-benchmarks"
+        },
+        "query": "SHOW TAG VALUES FROM \"zoo_run_state\" WITH KEY = \"run_id\"",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": []
+      },
+      {
+        "name": "database",
+        "label": "Database",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "zoo-benchmarks"
+        },
+        "query": "SHOW TAG VALUES FROM \"zoo_requests\" WITH KEY = \"database\"",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": []
+      },
+      {
+        "name": "operation",
+        "label": "Operation",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "zoo-benchmarks"
+        },
+        "query": "SHOW TAG VALUES FROM \"zoo_requests\" WITH KEY = \"operation\"",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": []
+      },
+      {
+        "name": "index_mode",
+        "label": "Index",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "zoo-benchmarks"
+        },
+        "query": "SHOW TAG VALUES FROM \"zoo_requests\" WITH KEY = \"index_mode\"",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": []
+      },
+      {
+        "name": "source",
+        "label": "Source",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "zoo-benchmarks"
+        },
+        "query": "SHOW TAG VALUES FROM \"zoo_requests\" WITH KEY = \"source\"",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": []
+      },
+      {
+        "name": "insert_count",
+        "label": "Insert batch size",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "zoo-benchmarks"
+        },
+        "query": "SHOW TAG VALUES FROM \"zoo_requests\" WITH KEY = \"insert_count\"",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": []
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "Live benchmark comparison",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 4
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Start a run in the [benchmark dashboard](/), then use **Open this run in Grafana**. Charts refresh every **5 seconds**. k6 starts streaming after warm-up; each point becomes available when an operation finishes. Long operations do not emit partial durations.\n\nFilter to one run and operation for a fair comparison. Both index phases share a run ID and stay separate. `manual` covers individual insert/query/custom runs; `k6` covers measured suite requests (warm-up excluded). Failed k6 requests appear in failures, not successful latency. Historical points are retained for **30 days**. Database durations exclude preparation/transaction overhead; full-operation durations include it. Monitoring consumes some shared host resources."
+      }
+    },
+    {
+      "id": 2,
+      "title": "Database call duration \u00b7 mean",
+      "type": "timeseries",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "zoo-benchmarks"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "zoo-benchmarks"
+          },
+          "rawQuery": true,
+          "query": "SELECT mean(\"value\") FROM \"zoo_database_duration\" WHERE $timeFilter AND \"run_id\" =~ /^${run_id:regex}$/ AND \"database\" =~ /^${database:regex}$/ AND \"operation\" =~ /^${operation:regex}$/ AND \"index_mode\" =~ /^${index_mode:regex}$/ AND \"source\" =~ /^${source:regex}$/ AND \"insert_count\" =~ /^${insert_count:regex}$/ GROUP BY time($__interval), \"database\", \"operation\", \"index_mode\", \"run_id\", \"source\", \"insert_count\" fill(null)",
+          "resultFormat": "time_series",
+          "alias": "$tag_database \u00b7 $tag_operation \u00b7 index $tag_index_mode \u00b7 $tag_source \u00b7 run $tag_run_id"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "showPoints": "always",
+            "pointSize": 5,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "Full operation duration \u00b7 mean",
+      "type": "timeseries",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "zoo-benchmarks"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "zoo-benchmarks"
+          },
+          "rawQuery": true,
+          "query": "SELECT mean(\"value\") FROM \"zoo_operation_duration\" WHERE $timeFilter AND \"run_id\" =~ /^${run_id:regex}$/ AND \"database\" =~ /^${database:regex}$/ AND \"operation\" =~ /^${operation:regex}$/ AND \"index_mode\" =~ /^${index_mode:regex}$/ AND \"source\" =~ /^${source:regex}$/ AND \"insert_count\" =~ /^${insert_count:regex}$/ GROUP BY time($__interval), \"database\", \"operation\", \"index_mode\", \"run_id\", \"source\", \"insert_count\" fill(null)",
+          "resultFormat": "time_series",
+          "alias": "$tag_database \u00b7 $tag_operation \u00b7 index $tag_index_mode \u00b7 $tag_source \u00b7 run $tag_run_id"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "showPoints": "always",
+            "pointSize": 5,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "Full operation duration \u00b7 p95 per interval",
+      "type": "timeseries",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "zoo-benchmarks"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "zoo-benchmarks"
+          },
+          "rawQuery": true,
+          "query": "SELECT percentile(\"value\", 95) FROM \"zoo_operation_duration\" WHERE $timeFilter AND \"run_id\" =~ /^${run_id:regex}$/ AND \"database\" =~ /^${database:regex}$/ AND \"operation\" =~ /^${operation:regex}$/ AND \"index_mode\" =~ /^${index_mode:regex}$/ AND \"source\" =~ /^${source:regex}$/ AND \"insert_count\" =~ /^${insert_count:regex}$/ GROUP BY time($__interval), \"database\", \"operation\", \"index_mode\", \"run_id\", \"source\", \"insert_count\" fill(null)",
+          "resultFormat": "time_series",
+          "alias": "$tag_database \u00b7 $tag_operation \u00b7 index $tag_index_mode \u00b7 $tag_source \u00b7 run $tag_run_id"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "showPoints": "always",
+            "pointSize": 5,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "Completed requests per second",
+      "type": "timeseries",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "zoo-benchmarks"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "zoo-benchmarks"
+          },
+          "rawQuery": true,
+          "query": "SELECT sum(\"value\") / $__interval_ms * 1000 FROM \"zoo_requests\" WHERE $timeFilter AND \"run_id\" =~ /^${run_id:regex}$/ AND \"database\" =~ /^${database:regex}$/ AND \"operation\" =~ /^${operation:regex}$/ AND \"index_mode\" =~ /^${index_mode:regex}$/ AND \"source\" =~ /^${source:regex}$/ AND \"insert_count\" =~ /^${insert_count:regex}$/ GROUP BY time($__interval), \"database\", \"operation\", \"index_mode\", \"run_id\", \"source\", \"insert_count\" fill(null)",
+          "resultFormat": "time_series",
+          "alias": "$tag_database \u00b7 $tag_operation \u00b7 index $tag_index_mode \u00b7 $tag_source \u00b7 run $tag_run_id"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "showPoints": "always",
+            "pointSize": 5,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Failed k6 requests \u00b7 fraction per interval",
+      "type": "timeseries",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "zoo-benchmarks"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "zoo-benchmarks"
+          },
+          "rawQuery": true,
+          "query": "SELECT 1 - mean(\"value\") FROM \"zoo_success\" WHERE $timeFilter AND \"run_id\" =~ /^${run_id:regex}$/ AND \"database\" =~ /^${database:regex}$/ AND \"operation\" =~ /^${operation:regex}$/ AND \"index_mode\" =~ /^${index_mode:regex}$/ AND \"source\" =~ /^${source:regex}$/ AND \"insert_count\" =~ /^${insert_count:regex}$/ GROUP BY time($__interval), \"database\", \"operation\", \"index_mode\", \"run_id\", \"source\", \"insert_count\" fill(null)",
+          "resultFormat": "time_series",
+          "alias": "$tag_database \u00b7 $tag_operation \u00b7 index $tag_index_mode \u00b7 $tag_source \u00b7 run $tag_run_id"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "showPoints": "always",
+            "pointSize": 5,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "title": "k6 insert data generation \u00b7 mean",
+      "type": "timeseries",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "zoo-benchmarks"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "zoo-benchmarks"
+          },
+          "rawQuery": true,
+          "query": "SELECT mean(\"value\") FROM \"zoo_generation_duration\" WHERE $timeFilter AND \"run_id\" =~ /^${run_id:regex}$/ AND \"database\" =~ /^${database:regex}$/ AND \"operation\" =~ /^${operation:regex}$/ AND \"index_mode\" =~ /^${index_mode:regex}$/ AND \"source\" =~ /^${source:regex}$/ AND \"insert_count\" =~ /^${insert_count:regex}$/ GROUP BY time($__interval), \"database\", \"operation\", \"index_mode\", \"run_id\", \"source\", \"insert_count\" fill(null)",
+          "resultFormat": "time_series",
+          "alias": "$tag_database \u00b7 $tag_operation \u00b7 index $tag_index_mode \u00b7 $tag_source \u00b7 run $tag_run_id"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "showPoints": "always",
+            "pointSize": 5,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "title": "Full operation mean \u00b7 selected time range",
+      "type": "bargauge",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "zoo-benchmarks"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "zoo-benchmarks"
+          },
+          "rawQuery": true,
+          "query": "SELECT mean(\"value\") FROM \"zoo_operation_duration\" WHERE $timeFilter AND \"run_id\" =~ /^${run_id:regex}$/ AND \"database\" =~ /^${database:regex}$/ AND \"operation\" =~ /^${operation:regex}$/ AND \"index_mode\" =~ /^${index_mode:regex}$/ AND \"source\" =~ /^${source:regex}$/ AND \"insert_count\" =~ /^${insert_count:regex}$/ GROUP BY \"database\", \"operation\", \"index_mode\", \"run_id\", \"source\", \"insert_count\"",
+          "resultFormat": "time_series",
+          "alias": "$tag_database \u00b7 $tag_operation \u00b7 index $tag_index_mode \u00b7 $tag_source \u00b7 run $tag_run_id"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {},
+          "fieldMinMax": false
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "text": {}
+      }
+    },
+    {
+      "id": 9,
+      "title": "Run status \u00b7 0 running / 1 completed / 2 failed",
+      "type": "stat",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "zoo-benchmarks"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 37,
+        "w": 24,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "zoo-benchmarks"
+          },
+          "rawQuery": true,
+          "query": "SELECT last(\"value\") FROM \"zoo_run_state\" WHERE $timeFilter AND \"run_id\" =~ /^${run_id:regex}$/ GROUP BY \"run_id\", \"action\"",
+          "resultFormat": "time_series",
+          "alias": "$tag_action \u00b7 $tag_run_id"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "showPoints": "always",
+            "pointSize": 5,
+            "spanNulls": false
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Running"
+                },
+                "1": {
+                  "text": "Completed"
+                },
+                "2": {
+                  "text": "Failed"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    }
+  ],
+  "links": [
+    {
+      "title": "Back to benchmark dashboard",
+      "url": "/",
+      "type": "link",
+      "targetBlank": true
+    }
+  ]
+}
