@@ -9,7 +9,7 @@ export async function runInsertBenchmark(stores: BenchmarkStores, database: Data
   let databaseMs = 0;
   const record = (ms: number) => { databaseMs = ms; };
   if (database === "postgres") await insertPostgres(stores.postgres.pool, batch, () => {}, false, record);
-  else await insertMongo(stores.mongo, batch, batchIds(batch), () => {}, false, record);
+  else await insertMongo(stores[database], batch, batchIds(batch), () => {}, false, record);
   return {
     database, queryId: "insert", recordsPerEntity: count, rows: count * 4,
     databaseMs, generationMs, totalMs: performance.now() - started, committed: false,

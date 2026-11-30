@@ -1,13 +1,15 @@
-import type { Document, FindCursor } from "mongodb";
+import type { Document } from "mongodb";
 import type { PostgresStore } from "./postgres";
+import type { ReferencedMongoStore } from "./mongo-referenced";
 import type { MongoStore } from "./mongo";
 
-export type Database = "postgres" | "mongo";
-export type Target = Database | "both";
-export type BenchmarkStores = { postgres: PostgresStore; mongo: MongoStore };
+export type Database = "postgres" | "mongo" | "mongoRef";
+export type Target = Database | "both" | "all";
+export type BenchmarkStores = { postgres: PostgresStore; mongo: MongoStore; mongoRef: ReferencedMongoStore };
 
 type QueryRows = { rows: number; modified: number | null; preview: Document[] };
 export enum QueryId {
+  FindRelated = "find-related",
   FindAll = "find-all",
   FindFilter = "find-filter",
   FindProjection = "find-projection",
@@ -24,6 +26,14 @@ export const reviewedNotes = "Benchmark reviewed";
 
 // SQL and MongoDB syntax for the frontend. MongoDB execution uses the switch below.
 export const benchmarkQueries = [
+  {
+    id: QueryId.FindRelated,
+    title: "Find checkups with animal and employee names",
+    kind: "find",
+    sql: `SELECT c.checked_at AS "checkedAt", c.notes, a.name AS "animalName", e.first_name AS "employeeFirstName", e.last_name AS "employeeLastName" FROM checkups c JOIN animals a USING (animal_id) JOIN employees e USING (employee_id);`,
+    mongo: 'db.checkups.aggregate([{ $project: { _id: 0, checkedAt: 1, notes: 1, animalName: "$animal.name", employeeFirstName: "$employee.firstName", employeeLastName: "$employee.lastName" } }])',
+    mongoRef: 'db.checkups.aggregate([{ $lookup: { from: "animals", localField: "animalId", foreignField: "_id", as: "animal" } }, { $unwind: "$animal" }, { $lookup: { from: "employees", localField: "employeeId", foreignField: "_id", as: "employee" } }, { $unwind: "$employee" }, { $project: { _id: 0, checkedAt: 1, notes: 1, animalName: "$animal.name", employeeFirstName: "$employee.firstName", employeeLastName: "$employee.lastName" } }])',
+  },
   {
     id: QueryId.FindAll,
     title: "Find without filter",
@@ -124,11 +134,11 @@ class RolledBack extends Error {
 }
 
 export function databases(target: Target): Database[] {
-  return target === "both" ? ["postgres", "mongo"] : [target];
+  return target === "all" ? ["postgres", "mongo", "mongoRef"] : target === "both" ? ["postgres", "mongo"] : [target];
 }
 
 // Consume the complete result; keep only a small preview for the frontend.
-async function readCursor(cursor: FindCursor, previewLimit: number): Promise<QueryRows> {
+async function readCursor(cursor: AsyncIterable<Document>, previewLimit: number): Promise<QueryRows> {
   let rows = 0;
   const preview: Document[] = [];
   for await (const document of cursor) {
@@ -184,14 +194,19 @@ export async function runQuery(
       client.release();
     }
   } else {
-    const session = stores.mongo.client.startSession();
+    const session = stores[database].client.startSession();
     try {
       try {
         await session.withTransaction(async () => {
           queryStarted = performance.now();
-          const checkups = stores.mongo.collection("checkups");
+          const checkups = stores[database].collection("checkups");
           const options = { session, maxTimeMS: 120000 };
           switch (queryId) {
+            case QueryId.FindRelated: {
+              const joins = database === "mongoRef" ? stores.mongoRef.lookups("checkups") : [];
+              result = await readCursor(checkups.aggregate([...joins, { $project: { _id: 0, checkedAt: 1, notes: 1, animalName: "$animal.name", employeeFirstName: "$employee.firstName", employeeLastName: "$employee.lastName" } }], options), previewLimit);
+              break;
+            }
             case QueryId.FindAll: {
               result = await readCursor(checkups.find({}, options), previewLimit);
               break;
@@ -240,7 +255,7 @@ export async function runQuery(
             }
             case QueryId.UniqueEmail: {
               try {
-                await stores.mongo.db.collection("employees").insertMany([
+                await stores[database].db.collection("employees").insertMany([
                   { firstName: "Schema", lastName: "Test A", jobTitle: "Keeper", email: "schema-test@example.com", checkups: [] },
                   { firstName: "Schema", lastName: "Test B", jobTitle: "Keeper", email: "schema-test@example.com", checkups: [] },
                 ], { session });
@@ -262,30 +277,30 @@ export async function runQuery(
 
           // Managed writes also maintain the duplicated histories in both collections.
           const syncStarted = performance.now();
-          if (query.kind === "update") {
+          if (database === "mongo" && query.kind === "update") {
             const entryFilter = queryId === QueryId.UpdateAll
               ? { "entry.id": { $exists: true } }
               : { "entry.checkedAt": { $gte: new Date(filterDate) } };
 
             for (const entity of ["animals", "employees"] as const) {
-              await stores.mongo.collection(entity).updateMany(
+              await stores[database].collection(entity).updateMany(
                 {},
                 { $set: { "checkups.$[entry].notes": reviewedNotes } },
                 { session, arrayFilters: [entryFilter] },
               );
             }
           }
-          if (query.kind === "delete") {
+          if (database === "mongo" && query.kind === "delete") {
             // Only oldest checkups are deleted, so remaining recent histories are complete.
             for (const entity of ["animals", "employees"] as const) {
-              await stores.mongo.collection(entity).updateMany(
+              await stores[database].collection(entity).updateMany(
                 {},
                 { $pull: { checkups: { checkedAt: { $lt: new Date(deleteDate) } } } } as Document,
                 { session },
               );
             }
           }
-          syncMs = performance.now() - syncStarted;
+          syncMs = database === "mongo" && ["update", "delete"].includes(query.kind) ? performance.now() - syncStarted : 0;
 
           if (!commit) {
             throw new RolledBack({

@@ -8,16 +8,17 @@ import { runQuery, type BenchmarkStores } from "./benchmark-queries";
 import { runInsertBenchmark } from "./benchmark-inserts";
 import { runCustomQuery } from "./custom-queries";
 
-const targetSchema = z.enum(["postgres", "mongo", "both"]);
+const targetSchema = z.enum(["postgres", "mongo", "mongoRef", "both", "all"]);
 const querySchema = z.enum(QueryId);
 const actionSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("reset"), confirm: z.literal("RESET BOTH DATABASES") }).strict(),
+  z.object({ action: z.literal("reset"), confirm: z.enum(["RESET BOTH DATABASES", "RESET ALL DATABASES"]) }).strict(),
   z.object({ action: z.literal("insert"), target: targetSchema, count: z.union([z.literal(100), z.literal(1000), z.literal(100000)]), seed: z.number().int().min(0).max(4294967295) }).strict(),
   z.object({ action: z.literal("indexes"), target: targetSchema, enabled: z.boolean() }).strict(),
   z.object({ action: z.literal("query"), target: targetSchema, queryId: querySchema, commit: z.boolean().default(false) }).strict(),
-  z.object({ action: z.literal("custom"), target: targetSchema, sql: z.string().trim().min(1).max(20000).optional(), mongo: z.string().trim().min(1).max(20000).optional(), commit: z.boolean().default(false) }).strict().superRefine((input, context) => {
-    if (input.target !== "mongo" && !input.sql) context.addIssue({ code: "custom", path: ["sql"], message: "Enter a SQL statement." });
-    if (input.target !== "postgres" && !input.mongo) context.addIssue({ code: "custom", path: ["mongo"], message: "Enter a MongoDB expression." });
+  z.object({ action: z.literal("custom"), target: targetSchema, sql: z.string().trim().min(1).max(20000).optional(), mongo: z.string().trim().min(1).max(20000).optional(), mongoRef: z.string().trim().min(1).max(20000).optional(), commit: z.boolean().default(false) }).strict().superRefine((input, context) => {
+    if ((input.target === "postgres" || input.target === "both" || input.target === "all") && !input.sql) context.addIssue({ code: "custom", path: ["sql"], message: "Enter a SQL statement." });
+    if (["mongo", "both", "all"].includes(input.target) && !input.mongo) context.addIssue({ code: "custom", path: ["mongo"], message: "Enter a MongoDB expression." });
+    if (["mongoRef", "all"].includes(input.target) && !input.mongoRef && !input.mongo) context.addIssue({ code: "custom", path: ["mongoRef"], message: "Enter a MongoDB referencing expression." });
   }),
   z.object({ action: z.literal("suite"), target: targetSchema, indexes: z.enum(["both", "on", "off"]), iterations: z.number().int().min(1).max(100), vus: z.number().int().min(1).max(20), workload: z.enum(["all", "queries", "inserts"]).default("all"), insertCount: z.union([z.literal(100), z.literal(1000), z.literal(100000)]).default(1000), seed: z.number().int().min(0).max(4294967295).default(42) }).strict(),
 ]);
@@ -32,20 +33,20 @@ export class BenchmarkService {
   constructor(private stores: BenchmarkStores, private k6BaseUrl = "http://127.0.0.1:3000") {}
   async indexState(database: Database) {
     if (database === "postgres") return (await this.stores.postgres.pool.query("SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'benchmark_checkups_date_idx') AS enabled")).rows[0].enabled as boolean;
-    return (await this.stores.mongo.collection("checkups").listIndexes().toArray()).some(i => i.name === "benchmark_checkups_date_idx");
+    return (await this.stores[database].collection("checkups").listIndexes().toArray()).some(i => i.name === "benchmark_checkups_date_idx");
   }
   async setIndexes(database: Database, enabled: boolean) {
     const started = performance.now();
     if (database === "postgres") {
       await this.stores.postgres.pool.query(enabled ? 'CREATE INDEX IF NOT EXISTS benchmark_checkups_date_idx ON checkups (checked_at DESC, (checkup_id::text) DESC)' : "DROP INDEX IF EXISTS benchmark_checkups_date_idx");
-    } else if (enabled) await this.stores.mongo.collection("checkups").createIndex({ checkedAt: -1, _id: -1 }, { name: "benchmark_checkups_date_idx" });
-    else if (await this.indexState(database)) await this.stores.mongo.collection("checkups").dropIndex("benchmark_checkups_date_idx");
+    } else if (enabled) await this.stores[database].collection("checkups").createIndex({ checkedAt: -1, _id: -1 }, { name: "benchmark_checkups_date_idx" });
+    else if (await this.indexState(database)) await this.stores[database].collection("checkups").dropIndex("benchmark_checkups_date_idx");
     return { database, enabled, durationMs: performance.now() - started };
   }
   private async state() {
     return {
-      counts: { postgres: await this.stores.postgres.stats(), mongo: await this.stores.mongo.stats() },
-      indexes: { postgres: await this.indexState("postgres"), mongo: await this.indexState("mongo") },
+      counts: { postgres: await this.stores.postgres.stats(), mongo: await this.stores.mongo.stats(), mongoRef: await this.stores.mongoRef.stats() },
+      indexes: { postgres: await this.indexState("postgres"), mongo: await this.indexState("mongo"), mongoRef: await this.indexState("mongoRef") },
       k6Available: !!Bun.which(process.env.K6_BIN || "k6"), active: this.active,
     };
   }
@@ -73,12 +74,14 @@ export class BenchmarkService {
       let started = performance.now();
       await this.stores.postgres.pool.query("TRUNCATE checkups, animals, employees, enclosures RESTART IDENTITY");
       records.push({ database: "postgres", durationMs: performance.now() - started });
-      progress("Resetting MongoDB");
-      started = performance.now();
-      const session = this.stores.mongo.client.startSession();
-      try { await session.withTransaction(async () => { for (const entity of entities) await this.stores.mongo.collection(entity).deleteMany({}, { session }); }); }
-      finally { await session.endSession(); }
-      records.push({ database: "mongo", durationMs: performance.now() - started });
+      for (const database of (input.confirm === "RESET ALL DATABASES" ? ["mongo", "mongoRef"] : ["mongo"]) as ("mongo" | "mongoRef")[]) {
+        progress(`Resetting ${database}`);
+        started = performance.now();
+        const session = this.stores[database].client.startSession();
+        try { await session.withTransaction(async () => { for (const entity of entities) await this.stores[database].collection(entity).deleteMany({}, { session }); }); }
+        finally { await session.endSession(); }
+        records.push({ database, durationMs: performance.now() - started });
+      }
     }
     if (input.action === "insert") {
       progress("Generating shared random data");
@@ -89,12 +92,12 @@ export class BenchmarkService {
       for (const database of databases(input.target)) {
         const started = performance.now();
         if (database === "postgres") ids = await insertPostgres(this.stores.postgres.pool, batch, progress);
-        else await insertMongo(this.stores.mongo, batch, ids, progress);
+        else await insertMongo(this.stores[database], batch, ids, progress);
         records.push({ database, recordsPerEntity: input.count, totalRecords: input.count * 4, durationMs: performance.now() - started });
       }
       progress("Refreshing PostgreSQL planner statistics");
       const analyzeStarted = performance.now();
-      if (input.target !== "mongo") await this.analyze();
+      if ((input.target === "postgres" || input.target === "both" || input.target === "all")) await this.analyze();
       job.result.analyzeMs = performance.now() - analyzeStarted;
     }
     if (input.action === "indexes") for (const database of databases(input.target)) {
@@ -107,7 +110,7 @@ export class BenchmarkService {
     }
     if (input.action === "custom") for (const database of databases(input.target)) {
       progress(`${database}: custom query`);
-      records.push(await runCustomQuery(this.stores, database, database === "postgres" ? input.sql! : input.mongo!, input.commit));
+      records.push(await runCustomQuery(this.stores, database, database === "postgres" ? input.sql! : database === "mongoRef" ? (input.mongoRef ?? input.mongo)! : input.mongo!, input.commit));
     }
     if (input.action === "suite") await this.suite(job, input, progress);
     job.result.state = await this.state();
@@ -118,7 +121,7 @@ export class BenchmarkService {
   private async suite(job: Job, input: Extract<z.infer<typeof actionSchema>, { action: "suite" }>, progress: (stage: string) => void) {
     const targets = databases(input.target);
     const operations = input.workload === "inserts" ? ["insert"] : [...(input.workload === "all" ? ["insert"] : []), ...benchmarkQueries.filter(query => query.kind !== "constraint").map(query => query.id)];
-    const original = { postgres: await this.indexState("postgres"), mongo: await this.indexState("mongo") };
+    const original = { postgres: await this.indexState("postgres"), mongo: await this.indexState("mongo"), mongoRef: await this.indexState("mongoRef") };
     job.result.phases = [];
     job.result.originalIndexes = original;
     job.result.workload = { operations, insertCount: input.insertCount, seed: input.seed };
@@ -175,12 +178,12 @@ export class BenchmarkService {
     if (request.method === "POST" && url.pathname === "/api/benchmark/jobs") return reply(this.start(actionSchema.parse(await request.json())), 202);
     if (request.method === "POST" && url.pathname === "/api/benchmark/k6-query") {
       if (!this.k6Token || request.headers.get("x-benchmark-token") !== this.k6Token) throw new HttpError(403, "No active k6 benchmark session.");
-      const input = z.object({ database: z.enum(["postgres", "mongo"]), queryId: querySchema }).strict().parse(await request.json());
+      const input = z.object({ database: z.enum(["postgres", "mongo", "mongoRef"]), queryId: querySchema }).strict().parse(await request.json());
       return reply(await runQuery(this.stores, input.database, input.queryId, false, 0));
     }
     if (request.method === "POST" && url.pathname === "/api/benchmark/k6-insert") {
       if (!this.k6Token || !this.k6Insert || request.headers.get("x-benchmark-token") !== this.k6Token) throw new HttpError(403, "No active k6 benchmark session.");
-      const input = z.object({ database: z.enum(["postgres", "mongo"]), batchKey: z.string().regex(/^\d+-\d+$/).max(30) }).strict().parse(await request.json());
+      const input = z.object({ database: z.enum(["postgres", "mongo", "mongoRef"]), batchKey: z.string().regex(/^\d+-\d+$/).max(30) }).strict().parse(await request.json());
       return reply(await runInsertBenchmark(this.stores, input.database, this.k6Insert.count, this.k6Insert.seed, `${this.k6Token}-${input.batchKey}`));
     }
     throw new HttpError(404, "Benchmark route not found");

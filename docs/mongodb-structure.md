@@ -194,3 +194,26 @@ one checkup) from its database writes (the checkup insert and updates to two
 embedded views). Include those updates in measured work. Record the operation
 mix, dataset sizes, completed cases, failures, and elapsed time so the MongoDB
 and relational results can be compared on the same workload.
+
+## Separate referencing model
+
+`ReferencedMongoStore` uses the same MongoDB server but a separate database,
+`zoo_referenced` (override with `MONGO_REFERENCE_DATABASE`). It retains four collections:
+
+- `enclosures`: `_id`, `name`, `habitatType`, `areaSqm`
+- `employees`: `_id`, `firstName`, `lastName`, `jobTitle`, `email`
+- `animals`: `_id`, `name`, `birthDate`, `enclosureId`, nullable `parentId`
+- `checkups`: `_id`, `checkedAt`, `notes`, `animalId`, `employeeId`
+
+IDs are strings, as in the embedded model. No relationship summaries or history
+arrays are stored. `$lookup` resolves relationships for the existing CRUD frontend;
+the returned nested summaries are API representations, not persisted embedding.
+Application transactions validate references, restrict deletion of occupied
+enclosures/employees with checkups, cascade animal checkups, and clear offspring
+parent IDs. `_revision` is internal concurrency metadata used to serialize reference
+creation against deletion. Raw MongoDB commands bypass these application rules.
+
+Select **MongoDB referencing** in the data frontend, or use `/api/mongoRef/...`.
+To copy existing PostgreSQL data into an empty referencing database, run
+`docker compose exec backend bun run seed:mongo-ref`. The existing `seed:mongo`
+command still imports only the embedded model.

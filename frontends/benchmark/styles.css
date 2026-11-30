@@ -35,13 +35,16 @@ input, select { border: 1px solid #dfe4e0; border-radius: 5px; background: white
   .highlighted-editor pre { visibility: hidden; }
   .highlighted-editor textarea { color: CanvasText; caret-color: CanvasText; }
 }
-.custom-results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.custom-results { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
 .custom-results .operation { min-width: 0; }
 #custom-preset { width: auto; max-width: 100%; }
 :focus-visible { outline: 2px solid #739d83; outline-offset: 3px; }
 .inline { flex-direction: row; align-items: center; margin: 0; }
 .inline select { width: auto; }
-.pair, .code-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.code-pair { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.code-pair > div { min-width: 0; }
+#custom-query-section > .actions { justify-content: flex-end; margin-bottom: 16px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 p { font-size: 13px; line-height: 1.6; }
 .muted { color: #69756d; font-size: 12px; }
@@ -62,10 +65,9 @@ summary { cursor: pointer; font-size: 13px; color: #526357; }
 .comparison-controls h3 { margin: 0; font-size: 18px; }
 .comparison-controls label { margin-bottom: 0; }
 .comparison-note { margin-bottom: 22px; }
-.comparison-table { margin-bottom: 18px; }
+.comparison-table { margin-bottom: 18px; table-layout: fixed; }
+.comparison-table td, .comparison-table th { white-space: normal; overflow-wrap: anywhere; }
 .comparison-table tbody th { background: white; color: #26332d; font-weight: 500; }
-.comparison-table th:first-child { width: 30%; }
-.comparison-table th:nth-child(2), .comparison-table th:nth-child(3) { width: 24%; }
 .timing-cell { font-variant-numeric: tabular-nums; }
 .timing-cell.faster { background: #f2f8f0; }
 .timing-track { height: 7px; background: #edf0ed; border-radius: 3px; margin-top: 8px; overflow: hidden; }
@@ -89,3 +91,5 @@ summary { cursor: pointer; font-size: 13px; color: #526357; }
   .comparison-table .difference-cell { grid-column: 1 / -1; }
   .custom-results { grid-template-columns: 1fr; }
 }
+
+.timing-bar.mongoRef, .legend-dot.mongoRef { background: #9b6bd3; }

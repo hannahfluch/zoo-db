@@ -8,6 +8,7 @@
     "check": "tsc --noEmit",
     "test": "bun test",
     "test:integration": "RUN_INTEGRATION=1 bun test tests/integration.test.ts tests/benchmark.test.ts",
+    "seed:mongo-ref": "bun src/seed-mongo.ts --referencing",
     "seed:mongo": "bun src/seed-mongo.ts"
   },
   "dependencies": {

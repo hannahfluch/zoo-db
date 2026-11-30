@@ -2,7 +2,7 @@ import { ZodError } from "zod";
 import { entities, HttpError, parseList, schemas, type Entity, type Store } from "./model";
 import type { BenchmarkService } from "./benchmark";
 
-export function createHandler(stores: { postgres: Store; mongo: Store }, benchmark?: BenchmarkService) {
+export function createHandler(stores: { postgres: Store; mongo: Store; mongoRef?: Store }, benchmark?: BenchmarkService) {
   return async (request: Request): Promise<Response> => {
     const reply = (data: unknown, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
     try {
@@ -10,12 +10,14 @@ export function createHandler(stores: { postgres: Store; mongo: Store }, benchma
       if (url.pathname.startsWith("/api/benchmark/") && benchmark) return await benchmark.handle(request);
       if (request.method !== "GET" && benchmark?.busy) throw new HttpError(409, "A test operation is running. Wait before changing data.");
       if (url.pathname === "/api/health" && request.method === "GET") {
-        const results = await Promise.allSettled([stores.postgres.ping(), stores.mongo.ping()]);
-        return reply({ postgres: results[0].status === "fulfilled", mongo: results[1].status === "fulfilled" }, results.every(r => r.status === "fulfilled") ? 200 : 503);
+        const entries = Object.entries(stores);
+        const results = await Promise.allSettled(entries.map(([, store]) => store.ping()));
+        return reply(Object.fromEntries(entries.map(([name], i) => [name, results[i].status === "fulfilled"])), results.every(r => r.status === "fulfilled") ? 200 : 503);
       }
-      const match = url.pathname.match(/^\/api\/(postgres|mongo)\/(enclosures|employees|animals|checkups|stats)(?:\/([^/]+))?\/?$/);
+      const match = url.pathname.match(/^\/api\/(postgres|mongo|mongoRef)\/(enclosures|employees|animals|checkups|stats)(?:\/([^/]+))?\/?$/);
       if (!match) throw new HttpError(404, "API route not found");
-      const store = stores[match[1] as "postgres" | "mongo"];
+      const store = stores[match[1] as "postgres" | "mongo" | "mongoRef"];
+      if (!store) throw new HttpError(404, "Database unavailable");
       if (match[2] === "stats") {
         if (match[3]) throw new HttpError(404, "API route not found");
         if (request.method !== "GET") throw new HttpError(405, "Method not allowed");

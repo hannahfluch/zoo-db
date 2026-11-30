@@ -233,3 +233,40 @@ or `both`, 1–100 total iterations, and 1–20 virtual users (no more than iter
 Workloads are `all` (default), `queries`, or `inserts`. `insertCount` accepts 100,
 1,000 (default), or 100,000; `seed` defaults to 42. Internal k6 query and insert
 endpoints require the ephemeral token for an active suite.
+
+## Three-way comparison with referencing
+
+Choose **All three** to run PostgreSQL, MongoDB embedded, and MongoDB referencing
+sequentially on the same generated batch. `mongoRef` selects referencing alone;
+`both` remains PostgreSQL plus embedded MongoDB for API compatibility. The three
+models have independent data and index settings. Use equal starting data when
+comparing results; selecting one target for writes can make their contents differ.
+
+All insert scales (100, 1,000, 100,000 records per entity), four original finds,
+filtered/unfiltered updates, filtered deletes, constraint checks, custom queries,
+and k6 workloads support the referencing target. The extra **Find checkups with
+animal and employee names** benchmark returns an equivalent projection through
+SQL joins, embedded fields, or two MongoDB `$lookup` stages. The four original
+finds still read each model's native checkup structure, so full-document payload
+sizes differ. Lookup execution and complete cursor consumption are timed.
+Referencing writes have no embedded-history synchronization cost.
+
+The k6 comparison chart shows all selected models, with mean, median, percentiles,
+minimum and maximum timings. Index mode toggles only the checkup date/sort index;
+primary-key and uniqueness indexes remain enabled, including the `_id` indexes
+used by lookups. Original index settings are restored after suites. Rollback mode
+also applies to referencing inserts and writes. Large inserts remain opt-in in tests:
+`RUN_LARGE_BENCHMARK=1 bun run test:integration`.
+
+The frontend's reset now explicitly resets all three databases. API clients use
+`{"action":"reset","confirm":"RESET ALL DATABASES"}`; the legacy `RESET BOTH DATABASES`
+confirmation still resets only PostgreSQL and embedded MongoDB.
+
+Custom Mongo expressions run unchanged on the selected Mongo target: use
+`animalId`/`employeeId` for referencing, versus `animal.id`/`employee.id` for embedding.
+The joined preset shows separate expressions for each model.
+
+Custom queries have three independent editors and a shared **Run all three** button.
+The frontend always discards custom-query writes after measuring; no transaction
+selector is needed. API clients can send a separate `mongoRef` expression; older
+clients that only send `mongo` retain the shared-expression fallback.

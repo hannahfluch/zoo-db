@@ -49,6 +49,7 @@ services:
       PGUSER: zoo
       PGPASSWORD: ${POSTGRES_PASSWORD:-zoo_local_password}
       MONGO_URL: mongodb://mongo:27017/zoo?directConnection=true
+      MONGO_REFERENCE_DATABASE: ${MONGO_REFERENCE_DATABASE:-zoo_referenced}
       MONGO_PASSWORD: ${MONGO_PASSWORD:-zoo_mongo_local_password}
     depends_on:
       db:

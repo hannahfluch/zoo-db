@@ -4,6 +4,8 @@ import { entities, type Entity, type RecordData } from "./model";
 // Explicit, non-destructive import for an initially empty MongoDB database.
 const { stores, close } = await connect();
 try {
+  const referenced = process.argv.includes("--referencing");
+  const store = referenced ? stores.mongoRef : stores.mongo;
   const source = {} as Record<Entity, RecordData[]>;
   for (const entity of entities) {
     source[entity] = [];
@@ -36,16 +38,21 @@ try {
     if (animal.checkups.length < 100) animal.checkups.push({ ...common, employee: checkup.employee });
     if (employee.checkups.length < 100) employee.checkups.push({ ...common, animal: checkup.animal });
   }
-  const session = stores.mongo.client.startSession();
+  if (referenced) for (const entity of entities) docs[entity] = source[entity].map(({ id, enclosure, parent, animal, employee, ...record }) => ({
+    _id: id, ...record,
+    ...(entity === "animals" ? { enclosureId: enclosure.id, parentId: parent?.id ?? null } : {}),
+    ...(entity === "checkups" ? { animalId: animal.id, employeeId: employee.id, checkedAt: new Date(record.checkedAt) } : {}),
+  }));
+  const session = store.client.startSession();
   try {
     await session.withTransaction(async () => {
       for (const entity of entities) {
-        if (await stores.mongo.collection(entity).countDocuments({}, { session })) throw new Error("MongoDB is not empty. Import refused; no records were changed.");
+        if (await store.collection(entity).countDocuments({}, { session })) throw new Error("MongoDB is not empty. Import refused; no records were changed.");
       }
       for (const entity of entities) {
-        for (let offset = 0; offset < docs[entity].length; offset += 1000) await stores.mongo.collection(entity).insertMany(docs[entity].slice(offset, offset + 1000), { session });
+        for (let offset = 0; offset < docs[entity].length; offset += 1000) await store.collection(entity).insertMany(docs[entity].slice(offset, offset + 1000), { session });
       }
     });
   } finally { await session.endSession(); }
-  console.log("Imported PostgreSQL records into MongoDB:", await stores.mongo.stats());
+  console.log("Imported PostgreSQL records into MongoDB:", await store.stats());
 } finally { await close(); }

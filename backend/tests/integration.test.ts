@@ -3,11 +3,12 @@ import pg from "pg";
 import { connect } from "../src/connections";
 import { createHandler } from "../src/api";
 import { PostgresStore } from "../src/postgres";
+import { ReferencedMongoStore } from "../src/mongo-referenced";
 import { MongoStore } from "../src/mongo";
 import { entities } from "../src/model";
 
 // Run explicitly against Compose. All writes use a new temporary schema/database.
-describe.skipIf(process.env.RUN_INTEGRATION !== "1")("Both persistence adapters", () => {
+describe.skipIf(process.env.RUN_INTEGRATION !== "1")("All three persistence adapters", () => {
   let connection: Awaited<ReturnType<typeof connect>>;
   let pool: pg.Pool;
   let mongo: MongoStore;
@@ -21,17 +22,20 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")("Both persistence adapters"
     await pool.query(await Bun.file(new URL("../../sql/01_schema.sql", import.meta.url)).text());
     mongo = new MongoStore(connection.stores.mongo.client, namespace);
     await mongo.init();
-    handle = createHandler({ postgres: new PostgresStore(pool), mongo });
+    const mongoRef = new ReferencedMongoStore(connection.stores.mongo.client, `${namespace}_ref`);
+    await mongoRef.init();
+    handle = createHandler({ postgres: new PostgresStore(pool), mongo, mongoRef });
   }, 90000);
   afterAll(async () => {
     if (pool) await pool.end();
     if (connection) {
       await connection.stores.postgres.pool.query(`DROP SCHEMA IF EXISTS ${namespace} CASCADE`);
       if (mongo) await mongo.db.dropDatabase();
+      await connection.stores.mongo.client.db(`${namespace}_ref`).dropDatabase();
       await connection.close();
     }
   });
-  for (const db of ["postgres", "mongo"]) test(`${db}: create, search, detail, constraints and history`, async () => {
+  for (const db of ["postgres", "mongo", "mongoRef"]) test(`${db}: create, search, detail, constraints and history`, async () => {
     const request = async (path: string, body?: any) => {
       const response = await handle(new Request(`http://api/api/${db}/${path}`, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}));
       return { status: response.status, data: await response.json() };
@@ -75,7 +79,7 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")("Both persistence adapters"
       for (const entity of entities) expect((await request(entity)).status).toBe(200);
     }
   }, 90000);
-  for (const db of ["postgres", "mongo"]) test(`${db}: edit, propagate embedded copies, reassign and delete`, async () => {
+  for (const db of ["postgres", "mongo", "mongoRef"]) test(`${db}: edit, propagate embedded copies, reassign and delete`, async () => {
     const request = async (path: string, body?: any, method = body ? "POST" : "GET") => {
       const response = await handle(new Request(`http://api/api/${db}/${path}`, { method, ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) }));
       return { status: response.status, data: await response.json() };
@@ -182,9 +186,9 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")("Both persistence adapters"
     expect((await request(`animals/${parentA.id}`, undefined, "DELETE")).status).toBe(200);
     expect((await mongo.get("animals", sibling.id))!.parent).toBeNull();
   });
-  test("mongo: PostgreSQL import embeds direct children", async () => {
+  for (const referencing of [false, true]) test(`PostgreSQL import: ${referencing ? "references" : "embedded children"}`, async () => {
     const postgres = new PostgresStore(pool);
-    const home = await postgres.create("enclosures", { name: "Seed children home", habitatType: "Savannah", areaSqm: 200 });
+    const home = await postgres.create("enclosures", { name: `Seed children home ${referencing}`, habitatType: "Savannah", areaSqm: 200 });
     const input = { name: "Seed child", birthDate: "2020-01-01", enclosureId: home.id, parentId: null };
     // The parent appears after its child in source ID order.
     const child = await postgres.create("animals", input);
@@ -192,18 +196,30 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")("Both persistence adapters"
     await postgres.update("animals", child.id, { ...input, parentId: parent.id });
     const database = `${namespace}_seed`;
     try {
-      const process = Bun.spawn(["bun", new URL("../src/seed-mongo.ts", import.meta.url).pathname], {
+      const process = Bun.spawn(["bun", new URL("../src/seed-mongo.ts", import.meta.url).pathname, ...(referencing ? ["--referencing"] : [])], {
         env: { ...Bun.env, PGOPTIONS: `-c search_path=${namespace}`, MONGO_DATABASE: database },
         stdout: "pipe", stderr: "pipe",
       });
       const [, stderr, code] = await Promise.all([new Response(process.stdout).text(), new Response(process.stderr).text(), process.exited]);
       expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
+      if (referencing) {
+        const seeded = new ReferencedMongoStore(connection.stores.mongo.client, `${database}_referenced`);
+        const raw = await seeded.collection("animals").findOne({ _id: child.id });
+        expect(raw!.parentId).toBe(parent.id);
+        expect(raw!.parent).toBeUndefined();
+        expect(raw!.children).toBeUndefined();
+        expect((await seeded.get("animals", child.id))!.parent.name).toBe("Seed parent");
+      } else {
       const seeded = new MongoStore(connection.stores.mongo.client, database);
       expect((await seeded.get("animals", parent.id))!.children).toEqual([{ id: child.id, name: input.name, birthDate: input.birthDate }]);
       expect((await seeded.get("animals", child.id))!.children).toEqual([]);
-    } finally { await connection.stores.mongo.client.db(database).dropDatabase(); }
+      }
+    } finally {
+      await connection.stores.mongo.client.db(database).dropDatabase();
+      await connection.stores.mongo.client.db(`${database}_referenced`).dropDatabase();
+    }
   }, 30000);
-  for (const db of ["postgres", "mongo"]) test(`${db}: animal deletion cascades through full history and preserves offspring`, async () => {
+  for (const db of ["postgres", "mongo", "mongoRef"]) test(`${db}: animal deletion cascades through full history and preserves offspring`, async () => {
     const request = async (path: string, body?: any, method = body ? "POST" : "GET") => {
       const response = await handle(new Request(`http://api/api/${db}/${path}`, { method, ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) }));
       return { status: response.status, data: await response.json() };

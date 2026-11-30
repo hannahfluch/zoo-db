@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
+import { ReferencedMongoStore } from "./mongo-referenced";
 import type { MongoStore } from "./mongo";
 import { entities, habitats, type Entity } from "./model";
 
@@ -51,24 +52,32 @@ export async function insertPostgres(pool: pg.Pool, batch: Batch, progress: (sta
 class InsertRollback extends Error {}
 
 export async function insertMongo(store: MongoStore, batch: Batch, ids: Ids, progress: (stage: string) => void, commit = true, recordDatabaseMs?: (ms: number) => void) {
-  const docs: Record<Entity, any[]> = {
+  const referenced = store instanceof ReferencedMongoStore;
+  const docs: Record<Entity, any[]> = referenced ? {
+    enclosures: batch.enclosures.map((e, i) => ({ _id: ids.enclosures[i], ...e })),
+    employees: batch.employees.map((e, i) => ({ _id: ids.employees[i], ...e })),
+    animals: batch.animals.map((a, i) => ({ _id: ids.animals[i], name: a.name, birthDate: a.birthDate, enclosureId: ids.enclosures[a.enclosureIndex], parentId: a.parentIndex === null ? null : ids.animals[a.parentIndex] })),
+    checkups: batch.checkups.map((c, i) => ({ _id: ids.checkups[i], checkedAt: new Date(c.checkedAt), notes: c.notes, animalId: ids.animals[c.animalIndex], employeeId: ids.employees[c.employeeIndex] })),
+  } : {
     enclosures: batch.enclosures.map((e, i) => ({ _id: ids.enclosures[i], ...e, animals: [] })),
     employees: batch.employees.map((e, i) => ({ _id: ids.employees[i], ...e, checkups: [] })),
     animals: batch.animals.map((a, i) => ({ _id: ids.animals[i], name: a.name, birthDate: a.birthDate, enclosure: { id: ids.enclosures[a.enclosureIndex], name: batch.enclosures[a.enclosureIndex].name }, parent: a.parentIndex === null ? null : { id: ids.animals[a.parentIndex], name: batch.animals[a.parentIndex].name }, children: [], checkups: [] })),
     checkups: batch.checkups.map((c, i) => ({ _id: ids.checkups[i], checkedAt: new Date(c.checkedAt), notes: c.notes, animal: { id: ids.animals[c.animalIndex], name: batch.animals[c.animalIndex].name }, employee: { id: ids.employees[c.employeeIndex], firstName: batch.employees[c.employeeIndex].firstName, lastName: batch.employees[c.employeeIndex].lastName } })),
   };
-  for (let i = 0; i < batch.count; i++) {
-    const a = batch.animals[i];
-    const summary = { id: ids.animals[i], name: a.name, birthDate: a.birthDate };
-    docs.enclosures[a.enclosureIndex].animals.push(summary);
-    if (a.parentIndex !== null) docs.animals[a.parentIndex].children.push(summary);
-  }
-  const ordered = docs.checkups.map((c, i) => ({ c, i })).sort((a, b) => b.c.checkedAt.getTime() - a.c.checkedAt.getTime() || (a.c._id < b.c._id ? 1 : a.c._id > b.c._id ? -1 : 0));
-  for (const { c, i } of ordered) {
-    const source = batch.checkups[i];
-    const common = { id: c._id, checkedAt: c.checkedAt, notes: c.notes };
-    if (docs.animals[source.animalIndex].checkups.length < 100) docs.animals[source.animalIndex].checkups.push({ ...common, employee: c.employee });
-    if (docs.employees[source.employeeIndex].checkups.length < 100) docs.employees[source.employeeIndex].checkups.push({ ...common, animal: c.animal });
+  if (!referenced) {
+    for (let i = 0; i < batch.count; i++) {
+      const a = batch.animals[i];
+      const summary = { id: ids.animals[i], name: a.name, birthDate: a.birthDate };
+      docs.enclosures[a.enclosureIndex].animals.push(summary);
+      if (a.parentIndex !== null) docs.animals[a.parentIndex].children.push(summary);
+    }
+    const ordered = docs.checkups.map((c, i) => ({ c, i })).sort((a, b) => b.c.checkedAt.getTime() - a.c.checkedAt.getTime() || (a.c._id < b.c._id ? 1 : a.c._id > b.c._id ? -1 : 0));
+    for (const { c, i } of ordered) {
+      const source = batch.checkups[i];
+      const common = { id: c._id, checkedAt: c.checkedAt, notes: c.notes };
+      if (docs.animals[source.animalIndex].checkups.length < 100) docs.animals[source.animalIndex].checkups.push({ ...common, employee: c.employee });
+      if (docs.employees[source.employeeIndex].checkups.length < 100) docs.employees[source.employeeIndex].checkups.push({ ...common, animal: c.animal });
+    }
   }
   const session = store.client.startSession();
   let databaseMs = 0;

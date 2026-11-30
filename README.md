@@ -210,3 +210,14 @@ psql -v ON_ERROR_STOP=1 -d zoo -f sql/01_schema.sql
 psql -v ON_ERROR_STOP=1 -d zoo -f sql/02_seed.sql
 psql -v ON_ERROR_STOP=1 -d zoo -f queries.sql
 ```
+
+### MongoDB referencing variant
+
+The data and benchmark frontends now include **MongoDB referencing**, backed by
+`zoo_referenced`. Select **All three** in the benchmark dashboard to compare it
+with PostgreSQL and embedded MongoDB, including k6, index modes, CRUD timings,
+and a joined read using `$lookup`. Populate all three with the same generated
+batch, or import PostgreSQL into the empty referencing database with
+`docker compose exec backend bun run seed:mongo-ref`.
+See [model details](docs/mongodb-structure.md#separate-referencing-model) and
+[benchmark methodology](docs/benchmark.md#three-way-comparison-with-referencing).

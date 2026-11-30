@@ -111,11 +111,11 @@ export async function runCustomQuery(stores: BenchmarkStores, database: Database
     finally { client.release(); }
   } else {
     const plan = parseMongoQuery(source);
-    const session = stores.mongo.client.startSession();
+    const session = stores[database].client.startSession();
     try {
       await session.withTransaction(async () => {
         rows = 0; modified = null; preview = [];
-        const collection = stores.mongo.db.collection(plan.collection);
+        const collection = stores[database].db.collection(plan.collection);
         const { name, args } = plan.operation;
         command = name;
         const maxArgs = ["find", "findOne", "distinct"].includes(name) ? 2 : ["updateOne", "updateMany", "replaceOne"].includes(name) ? 3 : 1;
