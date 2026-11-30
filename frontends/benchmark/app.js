@@ -29,6 +29,7 @@ function formatDuration(value) {
 const operationTitle = row => row.queryId === 'insert' ? `Insert ${row.recordsPerEntity.toLocaleString()} per entity` : queries.find(query => query.id === row.queryId)?.title || row.queryId;
 let queries = [], jobs = [], busy = false, polling = null;
 let comparisonMetric = 'operationMs', comparisonStatistic = 'avg';
+const analysisOperations = { on: '', off: '' };
 const statistics = { avg: 'Mean', med: 'Median', 'p(95)': 'p95', 'p(99)': 'p99', min: 'Minimum', max: 'Maximum' };
 function pairedResults(results) {
   const pairs = new Map();
@@ -52,6 +53,37 @@ function databaseComparison(results) {
     const winners = targets.filter((db, i) => Number.isFinite(values[i]) && Math.abs(values[i] - minimum) < 0.0005);
     return `<tr><th scope="row">${escape(pair.title)}</th>${targets.map((db, i) => timingCell(db, values[i], maximum, valid.length > 1 && winners.includes(db))).join('')}<td class="difference-cell">${valid.length > 1 ? winners.map(db => names[db]).join(' / ') : 'Multiple databases needed'}</td></tr>`;
   }).join('')}</tbody></table></div>`;
+}
+function statisticalAnalysis(phase, request = {}) {
+  if (!phase.results?.some(row => row.analysis)) return '<p class="muted">Run a new k6 suite to collect individual timings for statistical analysis.</p>';
+  const mode = phase.indexed ? 'on' : 'off';
+  const operations = [...new Map(phase.results.map(row => [row.queryId, operationTitle(row)])).entries()];
+  const selected = operations.some(([id]) => id === analysisOperations[mode]) ? analysisOperations[mode] : operations[0][0];
+  const rows = phase.results.filter(row => row.queryId === selected);
+  const available = rows.map(row => row.analysis?.[comparisonMetric]).filter(stats => stats?.n > 0);
+  const minimum = Math.min(0, ...available.map(stats => stats.confidence95?.lower ?? stats.mean));
+  const maximum = Math.max(0, ...available.map(stats => stats.confidence95?.upper ?? stats.mean));
+  const position = value => maximum > minimum ? (value - minimum) / (maximum - minimum) * 100 : 50;
+  const concurrent = request.vus > 1;
+  const note = concurrent ? 'Confidence intervals are omitted for concurrent runs because requests can affect each other. Use one virtual user to estimate an interval for the mean.' : available.some(stats => stats.n < 2) ? 'At least two measurements per database are needed to estimate variability and a confidence interval.' : available.some(stats => stats.n < 10) ? 'Few measurements: variability and confidence intervals can be unstable. Increase iterations and repeat the run before drawing conclusions.' : 'These are estimates from repeated requests within this run, not independent benchmark runs.';
+  return `<section class="statistical-analysis"><div class="section-header"><h3>Statistical analysis</h3><label class="inline">Operation<select data-analysis-mode="${mode}">${operations.map(([id, title]) => `<option value="${escape(id)}" ${id === selected ? 'selected' : ''}>${escape(title)}</option>`).join('')}</select></label></div>
+    <p class="muted">${comparisonMetric === 'operationMs' ? 'Full operation' : 'Database calls only'} · warm-up excluded · ${request.vus || 1} virtual user(s). ${note}</p>
+    <div class="confidence-chart" aria-label="Mean durations and approximate 95 percent confidence intervals on a shared scale">
+      ${rows.map(row => {
+        const stats = row.analysis?.[comparisonMetric];
+        if (!stats?.n) return `<div class="confidence-row"><span>${names[row.database]}</span><span>No samples</span></div>`;
+        const interval = stats.confidence95;
+        return `<div class="confidence-row"><span>${names[row.database]}</span><div class="confidence-track" aria-hidden="true">${interval ? `<span class="confidence-interval ${row.database}" style="left:${position(interval.lower)}%;width:${position(interval.upper) - position(interval.lower)}%"></span>` : ''}<span class="confidence-mean ${row.database}" style="left:${position(stats.mean)}%"></span></div><span>${formatDuration(stats.mean)}${interval ? ` ± ${formatDuration(interval.margin)}` : ' · mean only'}</span></div>`;
+      }).join('')}
+    </div>
+    <p class="muted">Dot = mean; line = approximate 95% confidence interval for the mean. All rows share the same scale (${formatDuration(minimum)} to ${formatDuration(maximum)}).</p>
+    <div class="scroll"><table class="analysis-table"><thead><tr><th>Database</th><th>Samples</th><th>Mean</th><th>Median</th><th>Sample SD</th><th>CV</th><th>95% interval for mean</th><th>p95</th></tr></thead><tbody>${rows.map(row => {
+      const stats = row.analysis?.[comparisonMetric];
+      if (!stats) return `<tr><th>${names[row.database]}</th><td colspan="7">No sample data</td></tr>`;
+      return `<tr><th scope="row">${names[row.database]}</th><td>${stats.n}${request.iterations ? ` / ${request.iterations}` : ''}</td><td>${formatDuration(stats.mean)}</td><td>${formatDuration(stats.median)}</td><td>${formatDuration(stats.standardDeviation)}</td><td>${Number.isFinite(stats.coefficientOfVariation) ? `${stats.coefficientOfVariation.toLocaleString(undefined, { maximumFractionDigits: 1 })}%` : '—'}</td><td>${stats.confidence95 ? `${formatDuration(stats.confidence95.lower)} to ${formatDuration(stats.confidence95.upper)}` : concurrent ? 'Use 1 virtual user' : 'Need ≥2 samples'}</td><td>${formatDuration(stats.p95)}</td></tr>`;
+    }).join('')}</tbody></table></div>
+    <details><summary>How to read these statistics</summary><p>Sample SD describes how much individual timings vary. CV is SD divided by the mean; a larger percentage means more relative variation. p95 describes the slower end of measured requests, while the confidence interval estimates uncertainty about the mean.</p><p>The approximate Student-t interval assumes independent timings and an approximately normal sampling distribution of the mean. Caching, fixed database order, skew and shared system load can affect that assumption. A negative lower limit can occur with small, noisy samples; it does not imply negative execution time. These intervals do not establish a statistically significant winner. Samples and calculated statistics are included in the result JSON.</p></details>
+  </section>`;
 }
 async function api(path, body) {
   const response = await fetch(`/api/benchmark/${path}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
@@ -101,6 +133,7 @@ function renderJob(job) {
   for (const phase of result.phases || []) {
     html += `<h3>${phase.indexed ? 'With' : 'Without'} benchmark index</h3><p class="muted">Index setup: ${formatDuration((phase.indexOperations || []).reduce((sum, operation) => sum + operation.durationMs, 0))} · Planner statistics: ${formatDuration(phase.analyzeMs)} · Warm-up: ${formatDuration(phase.warmupMs)}</p>`;
     if (phase.results?.length) html += databaseComparison(phase.results) + `<details><summary>Detailed k6 statistics</summary><div class="scroll"><table><thead><tr><th>Database</th><th>Operation</th><th>DB mean</th><th>DB p95</th><th>DB min</th><th>DB max</th><th>Generation mean</th><th>Operation mean</th></tr></thead><tbody>${phase.results.map(row => `<tr><td>${names[row.database]}</td><td>${escape(operationTitle(row))}</td><td>${formatDuration(row.databaseMs?.avg)}</td><td>${formatDuration(row.databaseMs?.['p(95)'])}</td><td>${formatDuration(row.databaseMs?.min)}</td><td>${formatDuration(row.databaseMs?.max)}</td><td>${formatDuration(row.generationMs?.avg)}</td><td>${formatDuration(row.operationMs?.avg)}</td></tr>`).join('')}</tbody></table></div></details>`;
+    if (phase.results?.length) html += statisticalAnalysis(phase, result.request);
     const metrics = phase.summary?.metrics;
     if (metrics) html += `<p>HTTP requests: ${metrics.http_reqs?.values.count || 0} · HTTP mean: ${formatDuration(metrics.http_req_duration?.values.avg)} · HTTP p95: ${formatDuration(metrics.http_req_duration?.values['p(95)'])} · Failure rate: ${((metrics.http_req_failed?.values.rate || 0) * 100).toFixed(2)}%</p>`;
     if (phase.log) html += `<details><summary>k6 output</summary><pre>${escape(phase.log)}</pre></details>`;
@@ -113,8 +146,10 @@ function renderJob(job) {
       return `<tr><td>${names[row.database]}</td><td>${escape(operationTitle(row))}</td><td>${formatDuration(row.databaseMs?.avg)}</td><td>${formatDuration(indexed?.databaseMs?.avg)}</td><td>${ratio}</td></tr>`;
     }).join('')}</tbody></table></div></details>`;
   }
+  if (['insert', 'query', 'custom'].includes(job.action) && job.status === 'completed') html += '<p class="muted">Use a k6 suite with repeated iterations to see statistical analysis.</p>';
   html += `<details><summary>Full result JSON</summary>${codeBlock(JSON.stringify(job, null, 2), 'json')}</details>`;
   document.querySelector('#job-result').innerHTML = html;
+  document.querySelectorAll('[data-analysis-mode]').forEach(select => { select.onchange = event => { const mode = event.target.dataset.analysisMode; analysisOperations[mode] = event.target.value; renderJob(job); document.querySelector(`[data-analysis-mode="${mode}"]`).focus(); }; });
   const metric = document.querySelector('#comparison-metric');
   if (metric) metric.onchange = event => { comparisonMetric = event.target.value; renderJob(job); document.querySelector('#comparison-metric').focus(); };
   const statistic = document.querySelector('#comparison-statistic');

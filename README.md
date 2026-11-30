@@ -232,3 +232,8 @@ Grafana is available at `http://localhost:8081/grafana/` with the default ports.
 See [live dashboard details](docs/benchmark.md#live-grafana-dashboard) for timing,
 filters, retention and configuration. After pulling these changes, rebuild with
 `docker compose up --build -d` when you are ready to start the project.
+
+The benchmark frontend also includes statistical analysis of each new k6 suite:
+sample counts, variability, percentiles and approximate 95% confidence intervals
+for serial runs. Select an operation within each index phase to compare the three
+models on a shared scale. See [statistical methodology](docs/benchmark.md#frontend-statistical-analysis).

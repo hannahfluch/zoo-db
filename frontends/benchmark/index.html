@@ -42,6 +42,7 @@
           <div class="pair"><label>Iterations<input name="iterations" type="number" min="1" max="100" value="5" required></label><label>Virtual users<input name="vus" type="number" min="1" max="20" value="1" required></label></div>
           <p class="muted">Each iteration runs the selected workload per database. An insert writes N records to each of the four entities. Inserts and other writes roll back; initial index settings are restored. Each index mode starts with a warm-up pass.</p>
           <button class="primary" type="submit" data-action>Run k6 benchmark</button>
+          <p class="muted">Statistical analysis is included in each result. Use one virtual user and repeated iterations for approximate confidence intervals; concurrent runs still show timing variability.</p>
           <p id="k6-status" class="muted"></p>
         </form>
       </section>

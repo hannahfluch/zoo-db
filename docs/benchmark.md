@@ -318,3 +318,39 @@ not CPU/RAM metrics, which would require additional collectors.
 
 References: [k6 InfluxDB output](https://grafana.com/docs/k6/latest/results-output/real-time/influxdb/),
 [Grafana provisioning](https://grafana.com/docs/grafana/latest/administration/provisioning/).
+
+## Frontend statistical analysis
+
+Each new k6 suite result contains a **Statistical analysis** section for each
+index mode. Select an operation and use the existing **Timing** selector to switch
+between database-call time and full-operation time. The section shows:
+
+- Actual sample count versus requested iterations.
+- Mean, median, interpolated p95, sample standard deviation and coefficient of
+  variation (SD / mean × 100%). CV is undefined for a zero mean.
+- An approximate two-sided 95% Student-t confidence interval for the mean, with
+  all database intervals drawn on the same scale for the selected operation.
+
+The backend retains the timings returned by the authenticated k6 endpoints.
+Warm-up calls bypass this collection; index phases, operations and databases have
+separate samples. No timings are reconstructed from aggregate percentiles. Samples
+and statistics are included in result JSON and the existing download. Older results
+without samples ask for a new suite. Individual one-off actions do not provide
+statistical estimates.
+
+Sample SD uses the n−1 denominator. The interval is mean ± t(0.975, n−1) × SD / √n.
+The implementation uses tabulated critical values through 30 degrees of freedom
+and a high-accuracy inverse-t expansion above that. At least two samples are needed
+for SD and an interval. Intervals are omitted when more than one virtual user is
+used, because concurrent requests can interfere with each other. A small, noisy
+sample can produce a negative lower bound; the mathematical interval is shown
+without clipping, and that does not imply a negative execution time.
+
+These are within-run request measurements, not independently repeated complete
+benchmark runs. Even with one virtual user, caching, fixed database order,
+autocorrelation and skew can affect the independence/normality assumptions.
+Intervals are approximate and do not establish a statistically significant winner.
+Collect more iterations and repeat suites to assess reproducibility; the UI flags
+very small samples. No outliers are silently removed.
+
+Method reference: [NIST confidence limits for the mean](https://itl.nist.gov/div898/handbook/eda/section3/eda352.htm).

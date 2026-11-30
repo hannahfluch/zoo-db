@@ -1,3 +1,4 @@
+import { BenchmarkSamples } from "./benchmark-statistics";
 import { BenchmarkTelemetry } from "./benchmark-telemetry";
 import { randomUUID } from "node:crypto";
 import { unlink } from "node:fs/promises";
@@ -29,6 +30,7 @@ export class BenchmarkService {
   jobs: Job[] = [];
   private active: Job | null = null;
   private k6Token = "";
+  private k6Samples: BenchmarkSamples | null = null;
   private k6Insert: { count: number; seed: number } | null = null;
   get busy() { return this.active !== null; }
   constructor(private stores: BenchmarkStores, private k6BaseUrl = "http://127.0.0.1:3000", private telemetry = new BenchmarkTelemetry()) {}
@@ -157,6 +159,8 @@ export class BenchmarkService {
         progress(`${enabled ? "With" : "Without"} benchmark index: k6 ${input.iterations} iterations / ${input.vus} VUs`);
         this.k6Token = randomUUID();
         this.k6Insert = { count: input.insertCount, seed: input.seed };
+        const samples = new BenchmarkSamples();
+        this.k6Samples = samples;
         const path = `/tmp/zoo-k6-${job.id}-${enabled}.json`;
         const child = Bun.spawn([process.env.K6_BIN || "k6", "run", "--quiet", new URL("../benchmarks/queries.js", import.meta.url).pathname], {
           env: { ...Bun.env, ...this.telemetry.k6Environment(job, enabled), BASE_URL: this.k6BaseUrl, BENCHMARK_TOKEN: this.k6Token, DATABASES: targets.join(","), OPERATIONS: operations.join(","), ITERATIONS: String(input.iterations), VUS: String(input.vus), SUMMARY_PATH: path },
@@ -170,10 +174,10 @@ export class BenchmarkService {
           phase.exitCode = code;
           if (code !== 0) throw new Error(`k6 failed (exit ${code}). ${stderr.slice(-2000)}`);
           const metrics = phase.summary?.metrics || {};
-          for (const database of targets) for (const operation of operations) phase.results.push({ database, queryId: operation, recordsPerEntity: operation === "insert" ? input.insertCount : undefined, databaseMs: metrics[`db_${database}_${operation.replaceAll("-", "_")}`]?.values, operationMs: metrics[`operation_${database}_${operation.replaceAll("-", "_")}`]?.values, generationMs: operation === "insert" ? metrics[`generation_${database}_insert`]?.values : undefined });
+          for (const database of targets) for (const operation of operations) phase.results.push({ database, queryId: operation, ...samples.analyze(database, operation, input.vus === 1), recordsPerEntity: operation === "insert" ? input.insertCount : undefined, databaseMs: metrics[`db_${database}_${operation.replaceAll("-", "_")}`]?.values, operationMs: metrics[`operation_${database}_${operation.replaceAll("-", "_")}`]?.values, generationMs: operation === "insert" ? metrics[`generation_${database}_insert`]?.values : undefined });
           const expected = input.iterations * targets.length * operations.length;
           if (metrics.http_reqs?.values.count !== expected) throw new Error("k6 did not complete the requested number of benchmark operations.");
-        } finally { clearTimeout(timeout); this.k6Token = ""; this.k6Insert = null; await unlink(path).catch(() => {}); }
+        } finally { clearTimeout(timeout); this.k6Token = ""; this.k6Insert = null; this.k6Samples = null; await unlink(path).catch(() => {}); }
       }
     } finally {
       progress("Restoring benchmark index settings");
@@ -193,12 +197,18 @@ export class BenchmarkService {
     if (request.method === "POST" && url.pathname === "/api/benchmark/k6-query") {
       if (!this.k6Token || request.headers.get("x-benchmark-token") !== this.k6Token) throw new HttpError(403, "No active k6 benchmark session.");
       const input = z.object({ database: z.enum(["postgres", "mongo", "mongoRef"]), queryId: querySchema }).strict().parse(await request.json());
-      return reply(await runQuery(this.stores, input.database, input.queryId, false, 0));
+      const samples = this.k6Samples;
+      const result = await runQuery(this.stores, input.database, input.queryId, false, 0);
+      samples?.record(input.database, input.queryId, result);
+      return reply(result);
     }
     if (request.method === "POST" && url.pathname === "/api/benchmark/k6-insert") {
       if (!this.k6Token || !this.k6Insert || request.headers.get("x-benchmark-token") !== this.k6Token) throw new HttpError(403, "No active k6 benchmark session.");
       const input = z.object({ database: z.enum(["postgres", "mongo", "mongoRef"]), batchKey: z.string().regex(/^\d+-\d+$/).max(30) }).strict().parse(await request.json());
-      return reply(await runInsertBenchmark(this.stores, input.database, this.k6Insert.count, this.k6Insert.seed, `${this.k6Token}-${input.batchKey}`));
+      const samples = this.k6Samples;
+      const result = await runInsertBenchmark(this.stores, input.database, this.k6Insert.count, this.k6Insert.seed, `${this.k6Token}-${input.batchKey}`);
+      samples?.record(input.database, "insert", result);
+      return reply(result);
     }
     throw new HttpError(404, "Benchmark route not found");
   }

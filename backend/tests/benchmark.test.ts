@@ -177,7 +177,14 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")("Benchmark frontend API", (
       expect(phase.summary.metrics.http_reqs.values.count).toBe(54);
       expect(phase.summary.metrics.http_req_failed.values.rate).toBe(0);
       expect(phase.results).toHaveLength(27);
-      for (const row of phase.results) expect(row.databaseMs.avg).toBeGreaterThanOrEqual(0);
+      for (const row of phase.results) {
+        expect(row.databaseMs.avg).toBeGreaterThanOrEqual(0);
+        expect(row.samples).toHaveLength(2); // Measured requests only, no warm-up.
+        expect(row.analysis.databaseMs.n).toBe(2);
+        expect(row.analysis.databaseMs.mean).toBeCloseTo(row.databaseMs.avg, 6);
+        expect(row.analysis.operationMs.mean).toBeCloseTo(row.operationMs.avg, 6);
+        expect(row.analysis.databaseMs.confidence95).toBeNull(); // Concurrent VUs.
+      }
       const inserts = phase.results.filter((row: any) => row.queryId === "insert");
       expect(inserts).toHaveLength(3);
       for (const row of inserts) {
@@ -204,9 +211,26 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")("Benchmark frontend API", (
     const queriesOnly = await job({ action: "suite", target: "all", indexes: "off", iterations: 1, vus: 1, workload: "queries", insertCount: 100000, seed: 42 });
     expect(queriesOnly.phases[0].summary.metrics.http_reqs.values.count).toBe(24);
     expect(queriesOnly.phases[0].results).toHaveLength(24);
+    for (const row of queriesOnly.phases[0].results) {
+      expect(row.samples).toHaveLength(1);
+      expect(row.analysis.databaseMs.standardDeviation).toBeNull();
+      expect(row.analysis.databaseMs.confidence95).toBeNull();
+    }
     expect(queriesOnly.phases[0].results.every((row: any) => row.queryId !== "insert")).toBe(true);
     expect((await state()).counts).toEqual(before);
   }, 180000);
+  test.skipIf(!process.env.K6_BIN && !Bun.which("k6"))("serial k6 requests produce intervals from their measured samples", async () => {
+    const result = await job({ action: "suite", target: "mongoRef", indexes: "off", iterations: 5, vus: 1, workload: "queries" });
+    for (const row of result.phases[0].results) {
+      expect(row.samples).toHaveLength(5);
+      const stats = row.analysis.operationMs;
+      expect(stats.n).toBe(5);
+      expect(stats.mean).toBeCloseTo(row.operationMs.avg, 6);
+      expect(stats.standardDeviation).toBeGreaterThanOrEqual(0);
+      expect(stats.confidence95.lower).toBeLessThanOrEqual(stats.mean);
+      expect(stats.confidence95.upper).toBeGreaterThanOrEqual(stats.mean);
+    }
+  }, 60000);
   test("custom editors run SQL and MongoDB reads, projections, aggregation and rollback", async () => {
     expect((await request("benchmark/jobs", { action: "custom", target: "all", sql: "SELECT 1" })).status).toBe(400);
     const before = (await state()).counts;
