@@ -11,10 +11,17 @@
 <body>
   <header class="topbar">
     <nav id="navigation" aria-label="Data"></nav>
+    <div class="site-link">
+      <a class="nav-link" id="nav-benchmarks" href="http://localhost:8081/">Benchmarks →</a>
+    </div>
     <label class="database-label">Database <select id="database"><option value="postgres">PostgreSQL</option><option value="mongo">MongoDB embedded</option><option value="mongoRef">MongoDB referencing</option></select></label>
   </header>
   <main id="main" tabindex="-1"></main>
   <dialog id="create-dialog" aria-labelledby="dialog-title"></dialog>
   <div id="toast" role="status" aria-live="polite"></div>
+  <script>
+    // Same host as this page; 8180/8181 are the ports used by compose.cloud.yaml.
+    document.querySelector('#nav-benchmarks').href = `${location.protocol}//${location.hostname}:${location.port === '8180' ? 8181 : 8081}/`;
+  </script>
 </body>
 </html>

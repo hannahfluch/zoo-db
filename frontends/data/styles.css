@@ -28,6 +28,7 @@ input, select, textarea { border: 1px solid var(--border); border-radius: 5px; b
 .nav-link { padding: 9px 13px; border-radius: 5px; color: #53635a; font-size: 14px; }
 .nav-link:hover { background: #f1f4f1; text-decoration: none; }
 .nav-link.active { background: #e7eee8; color: #244b35; font-weight: 600; }
+.site-link { margin-right: auto; }
 .database-label { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
 .database-label select { padding: 8px 10px; font-size: 13px; }
 main { max-width: 1248px; margin: 0 auto; padding: 28px 24px; }
@@ -37,6 +38,8 @@ h1 { font-size: 26px; font-weight: 600; margin: 0; }
 h2 { font-size: 15px; font-weight: 600; margin: 0; }
 h3 { font-size: 16px; }
 .page-heading p { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+.page-heading h1 { display: flex; align-items: center; gap: 12px; }
+.page-heading h1::after { content: ""; flex: none; width: 70px; height: 80px; background: url(party_cats.gif) center / contain no-repeat; }
 .stats { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-bottom: 22px; }
 .stat { display: flex; gap: 8px; align-items: baseline; color: var(--muted); font-size: 13px; }
 .stat strong { color: #34493a; font-weight: 600; }
