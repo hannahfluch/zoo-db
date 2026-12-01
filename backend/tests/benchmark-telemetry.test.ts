@@ -81,14 +81,29 @@ test("k6 publishes completed requests live and preserves existing summary metric
 test("provisioned panels and frontend links use matching metrics and run IDs", async () => {
   const dashboard = await Bun.file(new URL("../../monitoring/grafana/dashboards/zoo-benchmarks.json", import.meta.url)).json();
   expect(dashboard.uid).toBe("zoo-benchmarks");
-  expect(dashboard.refresh).toBe("5s");
+  expect(dashboard.refresh).toBe("");
+  expect(dashboard.liveNow).toBe(false);
+  expect(dashboard.timepicker.refresh_intervals).not.toContain("5s");
+  expect(dashboard.templating.list.map((v: any) => v.name)).toEqual(["run_id", "operation", "metric"]);
+  for (const variable of dashboard.templating.list) {
+    expect(variable.multi).toBe(false);
+    expect(variable.includeAll).toBe(false);
+    if (variable.type === "query") expect(variable.refresh).toBe(1);
+  }
+  expect(dashboard.panels.filter((panel: any) => panel.targets?.length)).toHaveLength(3);
+  expect(dashboard.panels.find((panel: any) => panel.type === "row").collapsed).toBe(true);
   const measurements = new Set(["zoo_run_state", "zoo_database_duration", "zoo_operation_duration", "zoo_requests", "zoo_success", "zoo_generation_duration"]);
-  for (const panel of dashboard.panels) for (const target of panel.targets || []) {
-    expect(measurements.has(target.query.match(/FROM "([^"]+)"/)[1])).toBe(true);
+  const panels = dashboard.panels.flatMap((panel: any) => [panel, ...(panel.panels || [])]);
+  for (const panel of panels) for (const target of panel.targets || []) {
+    const measurement = target.query.match(/FROM "([^"]+)"/)?.[1];
+    expect(measurement ? measurements.has(measurement) : target.query.includes('FROM /^${metric:regex}$/')).toBe(true);
     expect(target.query).toContain("${run_id:regex}");
-    if (!target.query.includes('FROM "zoo_run_state"')) {
-      expect(target.query).toContain("${index_mode:regex}");
-      expect(target.query).toContain('"run_id", "source"');
+    if (measurement !== "zoo_run_state") {
+      expect(target.query).toContain("${operation:regex}");
+      expect(target.query).toContain('GROUP BY');
+      expect(target.query).toContain('"database", "index_mode"');
+      expect(target.alias).not.toContain("run_id");
+      if (panel.type === "bargauge") expect(panel.fieldConfig.defaults.fieldMinMax).toBe(false);
     }
   }
   const frontend = await Bun.file(new URL("../../frontends/benchmark/app.js", import.meta.url)).text();
@@ -97,8 +112,12 @@ test("provisioned panels and frontend links use matching metrics and run IDs", a
   const live = new URL(urlFor(job()), "http://localhost:8081");
   expect(live.searchParams.get("var-run_id")).toBe("example-run");
   expect(live.searchParams.get("to")).toBe("now");
+  expect(live.searchParams.get("refresh")).toBe("");
+  expect(live.searchParams.get("var-operation")).toBe("find-all");
   const finished = new URL(urlFor({ ...job(), finishedAt: "2026-01-01T00:01:00Z" }), "http://localhost:8081");
   expect(finished.searchParams.get("to")).toBe(String(Date.parse("2026-01-01T00:01:00Z") + 10000));
+  expect(finished.searchParams.get("refresh")).toBe("");
+  expect(new URL(urlFor({ ...job(), result: { request: { workload: "inserts" } } }), "http://test").searchParams.get("var-operation")).toBe("insert");
   const cloudUrlFor = new Function('basePath', fn + "; return grafanaRunUrl;")('/cloud');
   expect(new URL(cloudUrlFor(job()), "http://localhost:8081").pathname).toBe("/cloud/grafana/d/zoo-benchmarks/zoo-benchmarks");
 });

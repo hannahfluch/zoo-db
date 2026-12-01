@@ -28,7 +28,7 @@ databases. Atlas must support transactions for the rollback workloads.
 From the repository root:
 
 ```sh
-docker compose --profile cloud up -d --build
+docker compose up -d --build
 ```
 
 Open **http://localhost:8081/cloud/**, or choose **Cloud · Azure vs Atlas** in
@@ -38,10 +38,12 @@ referencing**. Cloud API calls use `/cloud/api/`; cloud Grafana is under
 `/cloud/grafana/`. Local requests continue to use `/api/` and `/grafana/`.
 Custom query drafts, job history and monitoring data stay separate for each mode.
 
-The `cloud` Compose profile adds a cloud backend, InfluxDB and Grafana to the
-existing stack. Cloud services publish no additional host ports. Ordinary
-`docker compose up -d --build` still runs the local stack alone; opening the cloud
-page while its services are stopped shows a message with the startup command.
+The regular Compose stack starts the local and cloud backends, plus their
+InfluxDB and Grafana services together. No profile or separate startup command is
+needed. Cloud services publish no additional host ports. Configure the cloud
+credentials in `.env` before startup; local services remain usable if a cloud
+connection fails. Inspect cloud connection errors with
+`docker compose logs cloud-backend`.
 
 At startup the backend creates an empty PostgreSQL schema `zoo_benchmark`, plus
 Atlas databases `zoo_benchmark` and `zoo_benchmark_referenced`, their collections,
@@ -69,7 +71,7 @@ start with `zoo_benchmark_`, use lowercase letters/digits/underscores, and fit i
 63 characters. The two MongoDB names must differ. Change these to start a fresh
 comparison. The dashboard reset clears the selected cloud benchmark namespaces.
 The shared site port is configured with `BENCHMARK_PORT`. Set
-`CLOUD_GRAFANA_ROOT_URL` when using a custom hostname, ending in `/cloud/grafana/`.
+`CLOUD_GRAFANA_ROOT_URL` when using a custom hostname or port, ending in `/cloud/grafana/`.
 
 For a small automated live query comparison, run from `backend/`:
 
@@ -92,12 +94,12 @@ local connection behavior even when cloud credentials exist in `.env`.
 Stop only the cloud services with:
 
 ```sh
-docker compose --profile cloud stop cloud-backend cloud-influxdb cloud-grafana
+docker compose stop cloud-backend cloud-influxdb cloud-grafana
 ```
 
 This preserves cloud fixture data and monitoring volumes. The earlier standalone
 `compose.cloud.yaml` remains available for a separate cloud-only stack at port
-8181; use the main Compose profile for the integrated `/cloud/` subpage.
+8181; use the main Compose stack for the integrated `/cloud/` subpage.
 Atlas startup avoids replica-set administration commands, which are
 [restricted in Atlas](https://www.mongodb.com/docs/atlas/unsupported-commands/),
 and checks readiness using the supported
@@ -378,20 +380,28 @@ that job's run ID and time range, including while it is running. Grafana is serv
 at `/grafana/` through the benchmark frontend, so no additional host ports are used.
 
 Compose provisions Grafana and a separate InfluxDB metrics store automatically.
-k6 streams samples every second; Grafana refreshes every five seconds. Measured
+k6 streams samples every second. Grafana opens **paused**, including links to
+running jobs; reading an old result no longer starts a polling loop. Use the
+Refresh button for a snapshot, or explicitly select a 15s/30s interval for live
+viewing and switch it back to Off afterwards. Measured
 suite samples begin **after warm-up**, and an operation emits its timing only when
 it finishes. A 20-second database operation therefore produces a point after those
 20 seconds, rather than artificial partial durations. The run status is visible
 during warm-up. Individual insert, preset query and custom-query jobs publish each
 completed database operation too. Reset and index-setup jobs publish status only.
 
-The dashboard includes database-call and full-operation durations, p95 per time
-interval, completed requests per second, failed k6 requests, insert generation
-time, and a comparison over the selected time range. Use the run, database,
-operation, index, source and insert-batch-size filters. Different runs and index
-phases remain separate series. The insert-batch-size tag describes the suite's
-configured insert workload, not the existing number of records read by queries.
-Select the same operation and comparable datasets when comparing timings.
+The dashboard selects **one run and one operation** at a time. Its three controls
+are Run, Operation and Timing (full operation or database calls). The main view
+shows average duration, p95 over the selected range, and duration over time.
+Each bar/line has a short database and index-mode label; database colors stay
+consistent and all bars within a panel use one scale. Index modes stay separate.
+Counts, run status and failure rates are in a collapsed Details section. With few
+samples, p95 is unstable. Choose comparable data when interpreting results.
+
+The header's Grafana button selects the latest available benchmark job; the
+run-specific button selects exactly that job and its time range. Both use a
+paused URL. Run/operation choices load on dashboard entry (and dependent run
+changes), not every time tick. Local and cloud views share this behavior.
 
 The existing k6 summary metrics and downloadable results are preserved. InfluxDB
 stores individual samples for 30 days in the `zoo_metrics` Docker volume; history
@@ -401,9 +411,8 @@ was enabled are not backfilled. The dashboard lives in
 
 No login is needed for the local read-only Grafana view. InfluxDB and Grafana have
 no published host ports. Grafana's optional administrator login is `admin`, with
-`GRAFANA_ADMIN_PASSWORD` from `.env`. If using a hostname other than localhost,
-set `GRAFANA_ROOT_URL` to the full public URL ending in `/grafana/`. The default
-honors `BENCHMARK_PORT`. Outside Compose, set `BENCHMARK_INFLUX_URL` to an InfluxDB
+`GRAFANA_ADMIN_PASSWORD` from `.env`. If using a hostname other than localhost or a benchmark port other than 8081,
+set `GRAFANA_ROOT_URL` to the full public URL ending in `/grafana/`. The default is `http://localhost:8081/grafana/`. Outside Compose, set `BENCHMARK_INFLUX_URL` to an InfluxDB
 1.x endpoint including the database path to enable streaming (for example
 `http://localhost:8086/zoo_benchmarks`); otherwise it is disabled.
 
@@ -453,3 +462,18 @@ Collect more iterations and repeat suites to assess reproducibility; the UI flag
 very small samples. No outliers are silently removed.
 
 Method reference: [NIST confidence limits for the mean](https://itl.nist.gov/div898/handbook/eda/section3/eda352.htm).
+
+### Query and log volume
+
+Grafana has no forced five-second refresh. Live refresh is optional, with a
+15-second minimum. An already-open tab can retain its previous refresh setting;
+turn it Off or reopen Grafana using the updated frontend link. InfluxDB health
+checks use `/ping` every 30 seconds instead of repeatedly executing `SHOW DATABASES`.
+The benchmark frontend health check uses a dedicated unlogged `/healthz` route.
+Normal request logs, metrics writes and errors remain enabled; this change removes
+unnecessary work instead of hiding database/Grafana errors. No auto-refresh timer
+is needed to keep collecting benchmark measurements in the background.
+
+The benchmark proxy reads DNS servers from its container at startup, supporting
+both Docker and Podman. Grafana root URLs use non-nested Compose substitutions
+so podman-compose expands them correctly.

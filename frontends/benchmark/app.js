@@ -86,7 +86,12 @@ function statisticalAnalysis(phase, request = {}) {
   </section>`;
 }
 async function api(path, body) {
-  const response = await fetch(`${basePath}/api/benchmark/${path}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+  let response;
+  try {
+    response = await fetch(`${basePath}/api/benchmark/${path}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+  } catch {
+    throw new Error('Connection to the benchmark server was interrupted. Wait for the containers to finish starting, then click Refresh to reconnect.');
+  }
   const data = await response.json();
   if (!response.ok) throw new Error([data.error || 'Request failed', ...(data.issues || []).map(issue => `${issue.field}: ${issue.message}`)].join('\n'));
   return data;
@@ -94,11 +99,16 @@ async function api(path, body) {
 function fail(error) { const box = document.querySelector('#error'); box.textContent = error.message; box.hidden = false; }
 function lock(value) { busy = value; document.querySelectorAll('[data-action]').forEach(button => button.disabled = value); }
 function renderHistory() {
+  const latest = jobs.find(job => ['suite', 'insert', 'query', 'custom'].includes(job.action));
+  if (latest) document.querySelector('#open-grafana').href = grafanaRunUrl(latest);
   document.querySelector('#history').innerHTML = jobs.length ? `<div class="scroll"><table><thead><tr><th>Started</th><th>Operation</th><th>Status</th><th>Total runtime</th><th></th></tr></thead><tbody>${jobs.map(job => `<tr><td>${escape(new Date(job.startedAt).toLocaleString())}</td><td>${escape(job.action)}</td><td>${escape(job.status)}</td><td>${formatDuration(job.durationMs)}</td><td><button data-job="${job.id}">View result</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No runs recorded.</p>';
   document.querySelectorAll('[data-job]').forEach(button => button.onclick = () => { renderJob(jobs.find(job => job.id === button.dataset.job)); document.querySelector('#job-panel').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
 }
 function grafanaRunUrl(job) {
-  const params = new URLSearchParams({ orgId: '1', 'var-run_id': job.id, from: String(Date.parse(job.startedAt) - 10000), to: job.finishedAt ? String(Date.parse(job.finishedAt) + 10000) : 'now', refresh: '5s' });
+  const params = new URLSearchParams({ orgId: '1', 'var-run_id': job.id, from: String(Date.parse(job.startedAt) - 10000), to: job.finishedAt ? String(Date.parse(job.finishedAt) + 10000) : 'now', refresh: '' });
+  const request = job.result?.request || {};
+  const operation = request.queryId || (job.action === 'suite' ? (request.workload === 'inserts' ? 'insert' : 'find-all') : job.action);
+  params.set('var-operation', operation);
   return `${basePath}/grafana/d/zoo-benchmarks/zoo-benchmarks?${params}`;
 }
 function renderJob(job) {
@@ -161,6 +171,7 @@ async function refresh() {
   document.querySelector('#k6-status').textContent = state.k6Available ? 'k6 is available.' : 'k6 is unavailable. Start the backend container to use it.';
   lock(!!state.active);
   jobs = await api('jobs'); renderHistory();
+  document.querySelector('#error').hidden = true;
   if (state.active && !polling) watch(state.active.id);
 }
 function watch(id) {
@@ -250,8 +261,9 @@ function setupEditors() {
 const basePath = location.pathname.startsWith('/cloud/') ? '/cloud' : '';
 const draftKey = basePath ? 'zoo-cloud-query-drafts' : 'zoo-query-drafts';
 document.querySelector(basePath ? '#nav-cloud' : '#nav-local').setAttribute('aria-current', 'page');
-document.querySelector('#open-grafana').href = `${basePath}/grafana/d/zoo-benchmarks/zoo-benchmarks?orgId=1&refresh=5s`;
-document.querySelector('#refresh').onclick = () => { if (!busy) refresh().catch(fail); };
+document.querySelector('#open-grafana').href = `${basePath}/grafana/d/zoo-benchmarks/zoo-benchmarks?orgId=1&refresh=`;
+let initialized = false;
+document.querySelector('#refresh').onclick = () => (initialized ? refresh() : initialize()).catch(fail);
 document.querySelector('#insert-form').onsubmit = event => { event.preventDefault(); const fields = Object.fromEntries(new FormData(event.target)); start({ action: 'insert', target: fields.target, count: Number(fields.count), seed: Number(fields.seed) }); };
 document.querySelector('#suite-form').onsubmit = event => { event.preventDefault(); const fields = Object.fromEntries(new FormData(event.target)); start({ action: 'suite', target: fields.target, indexes: fields.indexes, iterations: Number(fields.iterations), vus: Number(fields.vus), workload: fields.workload, insertCount: Number(fields.insertCount), seed: Number(fields.seed) }); };
 for (const [id, enabled] of [['indexes-on', true], ['indexes-off', false]]) document.querySelector(`#${id}`).onclick = () => start({ action: 'indexes', target: document.querySelector('#index-target').value, enabled });
@@ -261,7 +273,7 @@ document.querySelector('#download').onclick = () => {
   const url = URL.createObjectURL(blob), link = document.createElement('a');
   link.href = url; link.download = `zoo-benchmarks-${new Date().toISOString().replaceAll(':', '-')}.json`; link.click(); URL.revokeObjectURL(url);
 };
-try {
+async function initialize() {
   const catalog = await api('catalog');
   queries = catalog.queries;
   if (catalog.environment?.mode === 'cloud') {
@@ -277,5 +289,6 @@ try {
     }
     document.querySelector('#run-custom-postgres').textContent = 'Run Azure PostgreSQL';
   } else document.querySelector('#environment').textContent = 'Local databases';
-  renderQueries(); setupEditors(); await refresh();
-} catch (error) { fail(error); }
+  renderQueries(); setupEditors(); initialized = true; await refresh();
+}
+await initialize().catch(fail);

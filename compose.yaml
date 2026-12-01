@@ -91,8 +91,8 @@ services:
     ports:
       - "127.0.0.1:${BENCHMARK_PORT:-8081}:80"
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1/"]
-      interval: 5s
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1/healthz"]
+      interval: 30s
       timeout: 5s
       retries: 10
 
@@ -105,16 +105,17 @@ services:
       - zoo_metrics:/var/lib/influxdb
       - ./monitoring/influxdb/retention.iql:/docker-entrypoint-initdb.d/retention.iql:ro
     healthcheck:
-      test: ["CMD", "influx", "-execute", "SHOW DATABASES"]
-      interval: 5s
+      test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://localhost:8086/ping"]
+      interval: 30s
       timeout: 5s
       retries: 15
 
   grafana:
     image: grafana/grafana:12.3.0
     environment:
-      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:${BENCHMARK_PORT:-8081}/grafana/}
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:8081/grafana/}
       GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 15s
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-zoo_grafana_local_password}
@@ -130,7 +131,6 @@ services:
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
 
   cloud-backend:
-    profiles: [cloud]
     build: ./backend
     environment:
       BENCHMARK_ENV: cloud
@@ -153,7 +153,6 @@ services:
       start_period: 30s
 
   cloud-influxdb:
-    profiles: [cloud]
     image: influxdb:1.8.10
     environment:
       INFLUXDB_DB: zoo_benchmarks
@@ -162,17 +161,17 @@ services:
       - zoo_cloud_metrics:/var/lib/influxdb
       - ./monitoring/influxdb/retention.iql:/docker-entrypoint-initdb.d/retention.iql:ro
     healthcheck:
-      test: ["CMD", "influx", "-execute", "SHOW DATABASES"]
-      interval: 5s
+      test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://localhost:8086/ping"]
+      interval: 30s
       timeout: 5s
       retries: 15
 
   cloud-grafana:
-    profiles: [cloud]
     image: grafana/grafana:12.3.0
     environment:
-      GF_SERVER_ROOT_URL: ${CLOUD_GRAFANA_ROOT_URL:-http://localhost:${BENCHMARK_PORT:-8081}/cloud/grafana/}
+      GF_SERVER_ROOT_URL: ${CLOUD_GRAFANA_ROOT_URL:-http://localhost:8081/cloud/grafana/}
       GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 15s
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-zoo_grafana_local_password}

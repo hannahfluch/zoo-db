@@ -51,8 +51,8 @@ The database enforces these constraints:
 Longer ancestry cycles, biological parentage rules, and cross-table date checks
 (such as a checkup occurring after birth) are outside this small model.
 
-Requires Docker with Docker Compose.
-Start both databases, the backend, and the data frontend from this directory:
+Requires Podman with docker compose.
+Start the local and cloud services together from this directory:
 
 ```sh
 docker compose up -d --build
@@ -68,10 +68,11 @@ runs seven equivalent SQL/MongoDB query pairs, and uses k6 to benchmark inserts
 and queries with and without a benchmark index. See [benchmark usage and timings](docs/benchmark.md).
 
 To compare **Azure PostgreSQL and MongoDB Atlas**, put `AZURE_CONNECTION_STRING`
-and `ATLAS_MONGODB_URI` in `.env`, then run:
+and `ATLAS_MONGODB_URI` in `.env` before starting the stack. The same command
+starts both environments; no cloud profile is needed:
 
 ```sh
-docker compose --profile cloud up -d --build
+docker compose up -d --build
 ```
 
 Open **http://localhost:8081/cloud/** for the cloud benchmark subpage. It supports the
@@ -237,8 +238,8 @@ See [model details](docs/mongodb-structure.md#separate-referencing-model) and
 ### Live Grafana view
 
 Keep using the benchmark frontend to start tests, then click **Open in Grafana**
-or **Open this run in Grafana**. k6 streams samples while it runs; charts refresh
-every five seconds and retain 30 days of history. The dashboard and data source
+or **Open this run in Grafana**. k6 streams samples while it runs and retains 30 days of history. Grafana opens
+paused; use Refresh for a snapshot or explicitly select a 15s/30s live interval. The dashboard and data source
 are provisioned automatically by Compose, with no extra host ports or viewer login.
 Grafana is available at `http://localhost:8081/grafana/` with the default ports.
 See [live dashboard details](docs/benchmark.md#live-grafana-dashboard) for timing,
