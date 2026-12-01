@@ -256,7 +256,11 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")("Benchmark frontend API", (
   });
   test("custom insert/delete commit controls and single-statement SQL execution", async () => {
     const before = (await state()).counts;
-    const statements = { sql: "INSERT INTO enclosures(name, habitat_type, area_sqm) VALUES ('Editor temporary', 'Savannah', 20) RETURNING enclosure_id;", mongo: 'db.enclosures.insertOne({ _id: "editor-temporary", name: "Editor temporary", habitatType: "Savannah", areaSqm: 20, animals: [] })' };
+    const statements = {
+      sql: "INSERT INTO enclosures(name, habitat_type, area_sqm) VALUES ('Editor temporary', 'Savannah', 20) RETURNING enclosure_id;",
+      mongo: 'db.enclosures.insertOne({ _id: "editor-temporary", name: "Editor temporary", habitatType: "Savannah", areaSqm: 20, animals: [] })',
+      mongoRef: 'db.enclosures.insertOne({ _id: "editor-temporary", name: "Editor temporary", habitatType: "Savannah", areaSqm: 20 })',
+    };
     await job({ action: "custom", target: "all", ...statements, commit: false });
     expect((await state()).counts).toEqual(before);
     const inserted = await job({ action: "custom", target: "all", ...statements, commit: true });

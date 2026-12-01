@@ -47,7 +47,10 @@ connection fails. Inspect cloud connection errors with
 
 At startup the backend creates an empty PostgreSQL schema `zoo_benchmark`, plus
 Atlas databases `zoo_benchmark` and `zoo_benchmark_referenced`, their collections,
-and uniqueness indexes. It does not import the local seed. Existing complete
+and uniqueness indexes. Both MongoDB models install the same strict
+[schema validation](mongodb-structure.md#database-schema-validation) used locally,
+including on existing collections. The Atlas database user must be allowed to
+create collections, run `collMod`, and create indexes. It does not import the local seed. Existing complete
 benchmark schemas are reused; incomplete schemas fail startup. PostgreSQL uses
 only the benchmark schema in its search path. The database name in the Atlas URI
 does not select the fixture database. Both drivers verify TLS certificates;

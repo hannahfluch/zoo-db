@@ -6,6 +6,7 @@ import { PostgresStore } from "../src/postgres";
 import { ReferencedMongoStore } from "../src/mongo-referenced";
 import { MongoStore } from "../src/mongo";
 import { entities } from "../src/model";
+import { verifyMongoValidation } from "./helpers/mongo-validation";
 
 // Run explicitly against Compose. All writes use a new temporary schema/database.
 describe.skipIf(process.env.RUN_INTEGRATION !== "1")("All three persistence adapters", () => {
@@ -35,6 +36,9 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")("All three persistence adap
       await connection.close();
     }
   });
+  test("MongoDB enforces both persisted schemas on raw writes and existing collections", async () => {
+    await verifyMongoValidation(connection.stores.mongo.client, namespace);
+  }, 30000);
   for (const db of ["postgres", "mongo", "mongoRef"]) test(`${db}: create, search, detail, constraints and history`, async () => {
     const request = async (path: string, body?: any) => {
       const response = await handle(new Request(`http://api/api/${db}/${path}`, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}));

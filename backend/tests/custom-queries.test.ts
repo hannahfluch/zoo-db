@@ -5,7 +5,7 @@ import { benchmarkQueries, QueryId } from "../src/benchmark-queries";
 describe("Editable MongoDB expressions", () => {
   test("parses the presets with their native values", () => {
     for (const query of benchmarkQueries) expect(parseMongoQuery(query.mongo).collection).toBe(query.id === QueryId.UniqueEmail ? "employees" : "checkups");
-    for (const query of benchmarkQueries) if ("mongoRef" in query) expect(parseMongoQuery(query.mongoRef).collection).toBe("checkups");
+    for (const query of benchmarkQueries) if ("mongoRef" in query) expect(parseMongoQuery(query.mongoRef).collection).toBe(query.id === QueryId.UniqueEmail ? "employees" : "checkups");
     const plan = parseMongoQuery('db.checkups.find({ checkedAt: { $gte: ISODate("2026-01-01T00:00:00Z") }, notes: /routine/i }, { notes: 1, _id: 0 }).sort({ checkedAt: -1 }).skip(1).limit(3).toArray()');
     expect(plan.operation.args[0].checkedAt.$gte).toBeInstanceOf(Date);
     expect(plan.operation.args[0].notes).toBeInstanceOf(RegExp);

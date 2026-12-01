@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Document } from "mongodb";
 import type { PostgresStore } from "./postgres";
 import type { ReferencedMongoStore } from "./mongo-referenced";
@@ -110,8 +111,14 @@ VALUES
 `.trim(),
     mongo: `
 db.employees.insertMany([
-  { firstName: "Schema", lastName: "Test A", jobTitle: "Keeper", email: "schema-test@example.com", checkups: [] },
-  { firstName: "Schema", lastName: "Test B", jobTitle: "Keeper", email: "schema-test@example.com", checkups: [] }
+  { _id: "schema-test-a", firstName: "Schema", lastName: "Test A", jobTitle: "Keeper", email: "schema-test@example.com", checkups: [] },
+  { _id: "schema-test-b", firstName: "Schema", lastName: "Test B", jobTitle: "Keeper", email: "schema-test@example.com", checkups: [] }
+])
+`.trim(),
+    mongoRef: `
+db.employees.insertMany([
+  { _id: "schema-test-a", firstName: "Schema", lastName: "Test A", jobTitle: "Keeper", email: "schema-test@example.com" },
+  { _id: "schema-test-b", firstName: "Schema", lastName: "Test B", jobTitle: "Keeper", email: "schema-test@example.com" }
 ])
 `.trim(),
   },
@@ -255,10 +262,10 @@ export async function runQuery(
             }
             case QueryId.UniqueEmail: {
               try {
-                await stores[database].db.collection("employees").insertMany([
-                  { firstName: "Schema", lastName: "Test A", jobTitle: "Keeper", email: "schema-test@example.com", checkups: [] },
-                  { firstName: "Schema", lastName: "Test B", jobTitle: "Keeper", email: "schema-test@example.com", checkups: [] },
-                ], { session });
+                await stores[database].collection("employees").insertMany(["Test A", "Test B"].map(lastName => ({
+                  _id: randomUUID(), firstName: "Schema", lastName, jobTitle: "Keeper", email: "schema-test@example.com",
+                  ...(database === "mongo" ? { checkups: [] } : {}),
+                })), { session });
               } finally {
                 databaseMs = performance.now() - queryStarted;
               }

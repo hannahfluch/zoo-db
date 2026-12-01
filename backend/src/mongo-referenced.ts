@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { ClientSession, Document } from "mongodb";
 import { MongoStore } from "./mongo";
+import type { MongoSchemaModel } from "./mongo-schema";
 import { HttpError, searchFields, type Entity, type Input, type ListOptions } from "./model";
 
 // Only IDs are persisted. Lookup summaries exist solely in the API response.
 export class ReferencedMongoStore extends MongoStore {
+  protected override get schemaModel(): MongoSchemaModel { return "referenced"; }
   lookups(entity: Entity): Document[] {
     const relations = entity === "animals" ? [["enclosures", "enclosureId", "enclosure"], ["animals", "parentId", "parent"]] : entity === "checkups" ? [["animals", "animalId", "animal"], ["employees", "employeeId", "employee"]] : [];
     return relations.flatMap(([from, localField, as]) => [

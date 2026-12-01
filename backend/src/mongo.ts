@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { MongoClient, type ClientSession, type Document, type Filter } from "mongodb";
 import { entities, HttpError, searchFields, type Entity, type Input, type ListOptions, type RecordData, type Store } from "./model";
+import { mongoCollectionSchema, type MongoSchemaModel } from "./mongo-schema";
 
 export class MongoStore implements Store {
   db;
   constructor(public client: MongoClient, database = "zoo") { this.db = client.db(database); }
   collection(entity: Entity) { return this.db.collection<Document & { _id: string }>(entity); }
+  protected get schemaModel(): MongoSchemaModel { return "embedded"; }
   async init({ manageReplicaSet = true } = {}) {
     // The Compose instance is a single-node replica set to support atomic embedded writes.
     if (manageReplicaSet) {
@@ -22,7 +24,16 @@ export class MongoStore implements Store {
       await Bun.sleep(1000);
     }
     for (const entity of entities) {
-      try { await this.db.createCollection(entity); } catch (error: any) { if (error.code !== 48) throw error; }
+      const validation = {
+        validator: { $jsonSchema: mongoCollectionSchema(entity, this.schemaModel) },
+        validationLevel: "strict" as const, validationAction: "error" as const,
+      };
+      try { await this.db.createCollection(entity, validation); }
+      catch (error: any) {
+        if (error.code !== 48) throw error;
+        // Upgrade existing collections too, including concurrent first starts.
+        await this.db.command({ collMod: entity, ...validation });
+      }
     }
     await this.collection("enclosures").createIndex({ name: 1 }, { unique: true });
     await this.collection("employees").createIndex({ email: 1 }, { unique: true });

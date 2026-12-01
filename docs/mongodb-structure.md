@@ -19,6 +19,36 @@ implementation must use the same ID representation throughout and convert
 `checkedAt` values to BSON dates when importing. `birthDate` remains a date-only
 string (`YYYY-MM-DD`).
 
+## Database schema validation
+
+On every backend startup, both local MongoDB and Atlas install `$jsonSchema`
+validators from `backend/src/mongo-schema.ts` on all four collections in each
+model. New collections are created with validation; existing collections are
+updated using [`collMod`](https://www.mongodb.com/docs/v8.0/reference/command/collmod/).
+The database user needs permission to create collections, modify their validators,
+and create indexes. Permission failures stop startup instead of disabling validation.
+
+Validation uses `validationLevel: "strict"` and `validationAction: "error"`.
+It rejects inserts and updates with missing required fields, unknown properties,
+incorrect BSON types, invalid habitats, nonpositive or oversized areas, empty text,
+or malformed email/date-only strings. Nested summaries are validated too, and
+embedded checkup arrays cannot exceed 100 entries. All IDs are strings;
+`checkedAt` must be a BSON date. Optional `_revision` metadata is a nonnegative
+integer. The referencing model requires ID fields and rejects embedded summaries
+and arrays.
+
+Installing validation preserves existing records and does not scan or repair old
+documents. An invalid existing document must satisfy the schema when next updated.
+Calendar-date validity and two-decimal area precision remain API checks;
+cross-document references, summary consistency, and history ordering remain
+application transaction rules. Unique indexes enforce enclosure names and employee
+emails. Raw commands are subject to schema validation but still bypass these
+application relationship rules.
+
+`bun run test:integration` tests both schemas against local MongoDB;
+`bun run test:cloud` runs the same raw-write validation checks against Atlas in
+temporary databases and removes them afterward.
+
 ## Enclosures
 
 The enclosure detail page receives enclosure information and its animal list.

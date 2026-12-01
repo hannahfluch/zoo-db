@@ -3,10 +3,12 @@ import { connect } from "../src/connections";
 import { batchIds, generateBatch, insertMongo, insertPostgres } from "../src/benchmark-data";
 import { benchmarkQueries, runQuery } from "../src/benchmark-queries";
 import { runCustomQuery } from "../src/custom-queries";
+import { verifyMongoValidation } from "./helpers/mongo-validation";
 
 // Small, opt-in live test. All fixtures live in fresh benchmark-only namespaces.
 describe.skipIf(process.env.RUN_CLOUD_TESTS !== "1")("Azure / Atlas query parity", () => {
-  const namespace = `zoo_benchmark_test_${crypto.randomUUID().replaceAll("-", "")}`;
+  // Leave room for suffixes under Atlas shared-tier's 38-byte database limit.
+  const namespace = `zoo_benchmark_test_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
   const keys = ["BENCHMARK_ENV", "CLOUD_POSTGRES_SCHEMA", "CLOUD_MONGO_DATABASE", "CLOUD_MONGO_REFERENCE_DATABASE"] as const;
   const original = Object.fromEntries(keys.map(key => [key, process.env[key]]));
   let connection: Awaited<ReturnType<typeof connect>> | undefined;
@@ -35,6 +37,9 @@ describe.skipIf(process.env.RUN_CLOUD_TESTS !== "1")("Azure / Atlas query parity
         else process.env[key] = original[key];
       }
     }
+  }, 60000);
+  test("Atlas enforces both persisted schemas on raw writes and existing collections", async () => {
+    await verifyMongoValidation(connection!.stores.mongo.client, namespace);
   }, 60000);
   test("every preset agrees on counts; projected and joined reads agree on values", async () => {
     const stores = connection!.stores;
