@@ -6,13 +6,15 @@ export class MongoStore implements Store {
   db;
   constructor(public client: MongoClient, database = "zoo") { this.db = client.db(database); }
   collection(entity: Entity) { return this.db.collection<Document & { _id: string }>(entity); }
-  async init() {
+  async init({ manageReplicaSet = true } = {}) {
     // The Compose instance is a single-node replica set to support atomic embedded writes.
-    try { await this.client.db("admin").command({ replSetGetStatus: 1 }); }
-    catch (error: any) {
-      if (error.code !== 94) throw error;
-      try { await this.client.db("admin").command({ replSetInitiate: { _id: "rs0", members: [{ _id: 0, host: "mongo:27017" }] } }); }
-      catch (initError: any) { if (initError.code !== 23) throw initError; }
+    if (manageReplicaSet) {
+      try { await this.client.db("admin").command({ replSetGetStatus: 1 }); }
+      catch (error: any) {
+        if (error.code !== 94) throw error;
+        try { await this.client.db("admin").command({ replSetInitiate: { _id: "rs0", members: [{ _id: 0, host: "mongo:27017" }] } }); }
+        catch (initError: any) { if (initError.code !== 23) throw initError; }
+      }
     }
     for (let attempt = 0; attempt < 60; attempt++) {
       if ((await this.client.db("admin").command({ hello: 1 })).isWritablePrimary) break;

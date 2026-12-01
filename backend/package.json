@@ -4,10 +4,12 @@
   "type": "module",
   "scripts": {
     "start": "bun src/server.ts",
+    "start:cloud": "BENCHMARK_ENV=cloud bun --env-file=../.env src/server.ts",
     "dev": "bun --watch src/server.ts",
     "check": "tsc --noEmit",
     "test": "bun test",
     "test:integration": "RUN_INTEGRATION=1 bun test tests/integration.test.ts tests/benchmark.test.ts",
+    "test:cloud": "RUN_CLOUD_TESTS=1 bun --env-file=../.env test tests/cloud.test.ts",
     "seed:mongo-ref": "bun src/seed-mongo.ts --referencing",
     "seed:mongo": "bun src/seed-mongo.ts"
   },

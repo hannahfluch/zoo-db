@@ -4,6 +4,105 @@ Start the stack with `docker compose up -d --build` and open
 **http://localhost:8081**. The data frontend stays at port 8080. Configure
 `BENCHMARK_PORT` in `.env` to use another port.
 
+## Azure PostgreSQL vs MongoDB Atlas
+
+The cloud stack runs the same benchmark service against Azure PostgreSQL and
+Atlas. It includes both embedded and referencing MongoDB models. The database
+engines, data models, hosting tiers and network paths all affect these results;
+this comparison does not isolate a provider-only performance difference.
+
+Your root `.env` needs these two connection URIs (passwords must be URI encoded):
+
+```dotenv
+AZURE_CONNECTION_STRING=postgresql://USER:PASSWORD@HOST:5432/DATABASE
+ATLAS_MONGODB_URI=mongodb+srv://USER:PASSWORD@CLUSTER.mongodb.net/
+```
+
+Use the Azure PostgreSQL URI, rather than a Cosmos DB key or connection string.
+Allow the machine running the backend through Azure's firewall and Atlas Network
+Access, including DNS/SRV resolution and outbound database traffic. The Azure
+user needs permission to create a schema and its tables, and the Atlas database
+user needs read/write and collection/index creation permissions for both benchmark
+databases. Atlas must support transactions for the rollback workloads.
+
+From the repository root:
+
+```sh
+docker compose --profile cloud up -d --build
+```
+
+Open **http://localhost:8081/cloud/**, or choose **Cloud · Azure vs Atlas** in
+benchmark navigation. **Local benchmarks** returns to `/`. The header, query
+panels and charts identify **Azure PostgreSQL**, **Atlas embedded** and **Atlas
+referencing**. Cloud API calls use `/cloud/api/`; cloud Grafana is under
+`/cloud/grafana/`. Local requests continue to use `/api/` and `/grafana/`.
+Custom query drafts, job history and monitoring data stay separate for each mode.
+
+The `cloud` Compose profile adds a cloud backend, InfluxDB and Grafana to the
+existing stack. Cloud services publish no additional host ports. Ordinary
+`docker compose up -d --build` still runs the local stack alone; opening the cloud
+page while its services are stopped shows a message with the startup command.
+
+At startup the backend creates an empty PostgreSQL schema `zoo_benchmark`, plus
+Atlas databases `zoo_benchmark` and `zoo_benchmark_referenced`, their collections,
+and uniqueness indexes. It does not import the local seed. Existing complete
+benchmark schemas are reused; incomplete schemas fail startup. PostgreSQL uses
+only the benchmark schema in its search path. The database name in the Atlas URI
+does not select the fixture database. Both drivers verify TLS certificates;
+Azure's URI SSL mode is forced to `verify-full`.
+
+1. Select **Azure + both Atlas models**, choose the record count and seed, and
+   insert one shared batch. This commits fixtures on all three targets.
+2. Run individual presets, including the duplicate-email test, or use the custom
+   SQL/MongoDB editors. Individual write presets roll back by default; custom
+   editors discard changes after timing them.
+3. Run a k6 suite with the same targets, dataset, index modes and workload. Start
+   with one virtual user and increase iterations for meaningful samples. k6
+   writes roll back, and the suite restores the original benchmark index settings.
+4. Download the result JSON; each job includes credential-free environment,
+   provider-label and namespace metadata. Grafana uses the same database keys as
+   local runs (`postgres`, `mongo`, `mongoRef`) in its separate cloud metrics store.
+
+Cloud mode accepts optional `CLOUD_POSTGRES_SCHEMA`, `CLOUD_MONGO_DATABASE`, and
+`CLOUD_MONGO_REFERENCE_DATABASE` settings. Each name must be `zoo_benchmark` or
+start with `zoo_benchmark_`, use lowercase letters/digits/underscores, and fit in
+63 characters. The two MongoDB names must differ. Change these to start a fresh
+comparison. The dashboard reset clears the selected cloud benchmark namespaces.
+The shared site port is configured with `BENCHMARK_PORT`. Set
+`CLOUD_GRAFANA_ROOT_URL` when using a custom hostname, ending in `/cloud/grafana/`.
+
+For a small automated live query comparison, run from `backend/`:
+
+```sh
+bun run test:cloud
+```
+
+This explicitly loads the root `.env`, creates fresh randomly named benchmark
+namespaces, inserts 100 related records per entity, verifies preset counts and
+projected/joined values across all three targets, tests the custom-query path,
+and drops its test schema/databases afterward. These live tests are opt-in and
+use the configured cloud services. The ordinary `bun test` does not contact them.
+
+For backend development without containers, `bun run start:cloud` loads the same
+root `.env`. Install k6 or set `K6_BIN` to run suites, and set `PORT=3100` if the
+local backend already uses port 3000. No frontend or monitoring services are
+started by that command. Normal `bun run start` and `compose.yaml` retain their
+local connection behavior even when cloud credentials exist in `.env`.
+
+Stop only the cloud services with:
+
+```sh
+docker compose --profile cloud stop cloud-backend cloud-influxdb cloud-grafana
+```
+
+This preserves cloud fixture data and monitoring volumes. The earlier standalone
+`compose.cloud.yaml` remains available for a separate cloud-only stack at port
+8181; use the main Compose profile for the integrated `/cloud/` subpage.
+Atlas startup avoids replica-set administration commands, which are
+[restricted in Atlas](https://www.mongodb.com/docs/atlas/unsupported-commands/),
+and checks readiness using the supported
+[`hello` command](https://www.mongodb.com/docs/manual/reference/command/hello/).
+
 ## Data and reset
 
 The batch buttons insert **100, 1,000, or 100,000 records into each entity**:

@@ -67,6 +67,18 @@ resets both databases, inserts 100 / 1,000 / 100,000 random records per entity,
 runs seven equivalent SQL/MongoDB query pairs, and uses k6 to benchmark inserts
 and queries with and without a benchmark index. See [benchmark usage and timings](docs/benchmark.md).
 
+To compare **Azure PostgreSQL and MongoDB Atlas**, put `AZURE_CONNECTION_STRING`
+and `ATLAS_MONGODB_URI` in `.env`, then run:
+
+```sh
+docker compose --profile cloud up -d --build
+```
+
+Open **http://localhost:8081/cloud/** for the cloud benchmark subpage. It supports the
+same generated datasets, preset/custom queries, k6 workloads, index comparisons,
+statistics, Grafana and JSON export, with Azure/Atlas labels. Cloud runs use a
+dedicated PostgreSQL schema and two Atlas databases, alongside the local backend. See [cloud setup and live query tests](docs/benchmark.md#azure-postgresql-vs-mongodb-atlas).
+
 The data frontend provides lists, record counts, literal case-insensitive search,
 pagination, linked detail pages, complete related histories, and create/edit forms
 for all four entities, with delete actions on detail pages. The database selector changes where reads and writes go;

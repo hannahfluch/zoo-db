@@ -9,6 +9,7 @@ import { batchIds, generateBatch, insertMongo, insertPostgres } from "./benchmar
 import { runQuery, type BenchmarkStores } from "./benchmark-queries";
 import { runInsertBenchmark } from "./benchmark-inserts";
 import { runCustomQuery } from "./custom-queries";
+import { benchmarkEnvironment } from "./connection-profile";
 
 const targetSchema = z.enum(["postgres", "mongo", "mongoRef", "both", "all"]);
 const querySchema = z.enum(QueryId);
@@ -48,6 +49,7 @@ export class BenchmarkService {
   }
   private async state() {
     return {
+      environment: benchmarkEnvironment(),
       counts: { postgres: await this.stores.postgres.stats(), mongo: await this.stores.mongo.stats(), mongoRef: await this.stores.mongoRef.stats() },
       indexes: { postgres: await this.indexState("postgres"), mongo: await this.indexState("mongo"), mongoRef: await this.indexState("mongoRef") },
       grafanaEnabled: this.telemetry.enabled,
@@ -58,7 +60,7 @@ export class BenchmarkService {
     if (this.busy) throw new HttpError(409, "Another test operation is running.");
     if (input.action === "suite" && !Bun.which(process.env.K6_BIN || "k6")) throw new HttpError(503, "k6 is unavailable. Use the backend container, which includes k6.");
     if (input.action === "suite" && input.vus > input.iterations) throw new HttpError(400, "Virtual users cannot exceed iterations.");
-    const job: Job = { id: randomUUID(), action: input.action, status: "running", startedAt: new Date().toISOString(), progress: "Starting", result: { request: input } };
+    const job: Job = { id: randomUUID(), action: input.action, status: "running", startedAt: new Date().toISOString(), progress: "Starting", result: { request: input, environment: benchmarkEnvironment() } };
     const started = performance.now();
     this.active = job;
     this.jobs.unshift(job);
@@ -188,7 +190,7 @@ export class BenchmarkService {
   async handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const reply = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
-    if (request.method === "GET" && url.pathname === "/api/benchmark/catalog") return reply({ queries: benchmarkQueries });
+    if (request.method === "GET" && url.pathname === "/api/benchmark/catalog") return reply({ queries: benchmarkQueries, environment: benchmarkEnvironment() });
     if (request.method === "GET" && url.pathname === "/api/benchmark/state") return reply(await this.state());
     if (request.method === "GET" && url.pathname === "/api/benchmark/jobs") return reply(this.jobs);
     const jobMatch = url.pathname.match(/^\/api\/benchmark\/jobs\/([a-f0-9-]+)$/);

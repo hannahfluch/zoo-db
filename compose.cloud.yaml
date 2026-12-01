@@ -1,0 +1,91 @@
+name: zoo-cloud
+
+services:
+  backend:
+    build: ./backend
+    environment:
+      BENCHMARK_ENV: cloud
+      AZURE_CONNECTION_STRING: ${AZURE_CONNECTION_STRING:?Set AZURE_CONNECTION_STRING in .env}
+      ATLAS_MONGODB_URI: ${ATLAS_MONGODB_URI:?Set ATLAS_MONGODB_URI in .env}
+      CLOUD_POSTGRES_SCHEMA: ${CLOUD_POSTGRES_SCHEMA:-zoo_benchmark}
+      CLOUD_MONGO_DATABASE: ${CLOUD_MONGO_DATABASE:-zoo_benchmark}
+      CLOUD_MONGO_REFERENCE_DATABASE: ${CLOUD_MONGO_REFERENCE_DATABASE:-zoo_benchmark_referenced}
+      BENCHMARK_INFLUX_URL: http://influxdb:8086/zoo_benchmarks
+    volumes:
+      - ./sql:/sql:ro
+    depends_on:
+      influxdb:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${CLOUD_API_PORT:-3100}:3000"
+    healthcheck:
+      test: ["CMD", "bun", "-e", "const r = await fetch('http://localhost:3000/api/health'); process.exit(r.ok ? 0 : 1)"]
+      interval: 5s
+      timeout: 10s
+      retries: 15
+      start_period: 30s
+
+  data:
+    build: ./frontends/data
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${CLOUD_DATA_PORT:-8180}:80"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  benchmark:
+    build: ./frontends/benchmark
+    depends_on:
+      backend:
+        condition: service_healthy
+      grafana:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${CLOUD_BENCHMARK_PORT:-8181}:80"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  influxdb:
+    image: influxdb:1.8.10
+    environment:
+      INFLUXDB_DB: zoo_benchmarks
+      INFLUXDB_REPORTING_DISABLED: "true"
+    volumes:
+      - zoo_metrics:/var/lib/influxdb
+      - ./monitoring/influxdb/retention.iql:/docker-entrypoint-initdb.d/retention.iql:ro
+    healthcheck:
+      test: ["CMD", "influx", "-execute", "SHOW DATABASES"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  grafana:
+    image: grafana/grafana:12.3.0
+    environment:
+      GF_SERVER_ROOT_URL: ${CLOUD_GRAFANA_ROOT_URL:-http://localhost:${CLOUD_BENCHMARK_PORT:-8181}/grafana/}
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-zoo_grafana_local_password}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    depends_on:
+      influxdb:
+        condition: service_healthy
+    volumes:
+      - zoo_grafana:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+volumes:
+  zoo_metrics:
+  zoo_grafana:

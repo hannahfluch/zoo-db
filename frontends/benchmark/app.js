@@ -86,7 +86,7 @@ function statisticalAnalysis(phase, request = {}) {
   </section>`;
 }
 async function api(path, body) {
-  const response = await fetch(`/api/benchmark/${path}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const response = await fetch(`${basePath}/api/benchmark/${path}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
   const data = await response.json();
   if (!response.ok) throw new Error([data.error || 'Request failed', ...(data.issues || []).map(issue => `${issue.field}: ${issue.message}`)].join('\n'));
   return data;
@@ -99,7 +99,7 @@ function renderHistory() {
 }
 function grafanaRunUrl(job) {
   const params = new URLSearchParams({ orgId: '1', 'var-run_id': job.id, from: String(Date.parse(job.startedAt) - 10000), to: job.finishedAt ? String(Date.parse(job.finishedAt) + 10000) : 'now', refresh: '5s' });
-  return `/grafana/d/zoo-benchmarks/zoo-benchmarks?${params}`;
+  return `${basePath}/grafana/d/zoo-benchmarks/zoo-benchmarks?${params}`;
 }
 function renderJob(job) {
   document.querySelector('#job-grafana').href = grafanaRunUrl(job);
@@ -210,12 +210,12 @@ function setupEditors() {
   sql.value = 'SELECT * FROM checkups LIMIT 25;';
   mongo.value = mongoRef.value = 'db.checkups.find({}).limit(25)';
   try {
-    const drafts = JSON.parse(localStorage.getItem('zoo-query-drafts') || '{}');
+    const drafts = JSON.parse(localStorage.getItem(draftKey) || '{}');
     if (typeof drafts.sql === 'string') sql.value = drafts.sql;
     if (typeof drafts.mongo === 'string') mongo.value = drafts.mongo;
     if (typeof drafts.mongoRef === 'string') mongoRef.value = drafts.mongoRef;
   } catch {}
-  const save = () => { try { localStorage.setItem('zoo-query-drafts', JSON.stringify({ sql: sql.value, mongo: mongo.value, mongoRef: mongoRef.value })); } catch {} };
+  const save = () => { try { localStorage.setItem(draftKey, JSON.stringify({ sql: sql.value, mongo: mongo.value, mongoRef: mongoRef.value })); } catch {} };
   const editors = [[sql, 'postgres'], [mongo, 'mongo'], [mongoRef, 'mongoRef']];
   const updateEditor = (editor, language) => {
     editor.previousElementSibling.innerHTML = `<span>${highlight(editor.value, language)}</span>\n`;
@@ -247,6 +247,10 @@ function setupEditors() {
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); document.querySelector(`#run-custom-${target}`).click(); }
   };
 }
+const basePath = location.pathname.startsWith('/cloud/') ? '/cloud' : '';
+const draftKey = basePath ? 'zoo-cloud-query-drafts' : 'zoo-query-drafts';
+document.querySelector(basePath ? '#nav-cloud' : '#nav-local').setAttribute('aria-current', 'page');
+document.querySelector('#open-grafana').href = `${basePath}/grafana/d/zoo-benchmarks/zoo-benchmarks?orgId=1&refresh=5s`;
 document.querySelector('#refresh').onclick = () => { if (!busy) refresh().catch(fail); };
 document.querySelector('#insert-form').onsubmit = event => { event.preventDefault(); const fields = Object.fromEntries(new FormData(event.target)); start({ action: 'insert', target: fields.target, count: Number(fields.count), seed: Number(fields.seed) }); };
 document.querySelector('#suite-form').onsubmit = event => { event.preventDefault(); const fields = Object.fromEntries(new FormData(event.target)); start({ action: 'suite', target: fields.target, indexes: fields.indexes, iterations: Number(fields.iterations), vus: Number(fields.vus), workload: fields.workload, insertCount: Number(fields.insertCount), seed: Number(fields.seed) }); };
@@ -257,4 +261,21 @@ document.querySelector('#download').onclick = () => {
   const url = URL.createObjectURL(blob), link = document.createElement('a');
   link.href = url; link.download = `zoo-benchmarks-${new Date().toISOString().replaceAll(':', '-')}.json`; link.click(); URL.revokeObjectURL(url);
 };
-try { queries = (await api('catalog')).queries; renderQueries(); setupEditors(); await refresh(); } catch (error) { fail(error); }
+try {
+  const catalog = await api('catalog');
+  queries = catalog.queries;
+  if (catalog.environment?.mode === 'cloud') {
+    Object.assign(names, catalog.environment.labels);
+    document.querySelector('h1').textContent = 'Cloud benchmark: Azure vs Atlas';
+    document.title = 'Azure vs Atlas benchmark';
+    document.querySelector('#environment').textContent = `Cloud data: Azure schema ${catalog.environment.postgresSchema}; Atlas databases ${catalog.environment.mongoDatabase} and ${catalog.environment.mongoReferenceDatabase}.`;
+    document.querySelectorAll('select[name="target"] option, #index-target option').forEach(option => {
+      option.textContent = names[option.value] || (option.value === 'all' ? 'Azure + both Atlas models' : 'Azure + Atlas embedded');
+    });
+    for (const [editor, database] of [['custom-sql', 'postgres'], ['custom-mongo', 'mongo'], ['custom-mongoRef', 'mongoRef']]) {
+      document.querySelector(`label[for="${editor}"]`).textContent = names[database];
+    }
+    document.querySelector('#run-custom-postgres').textContent = 'Run Azure PostgreSQL';
+  } else document.querySelector('#environment').textContent = 'Local databases';
+  renderQueries(); setupEditors(); await refresh();
+} catch (error) { fail(error); }

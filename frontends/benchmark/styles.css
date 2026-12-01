@@ -1,5 +1,7 @@
 :root { font-family: system-ui, sans-serif; color: #26332d; background: #f6f7f6; }
 * { box-sizing: border-box; }
+nav { margin-bottom: 1rem; }
+nav [aria-current="page"] { background: #dcebe1; font-weight: 700; }
 body { margin: 0; }
 main { max-width: 1500px; margin: auto; padding: 24px; }
 header, .section-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }

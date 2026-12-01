@@ -93,12 +93,14 @@ test("provisioned panels and frontend links use matching metrics and run IDs", a
   }
   const frontend = await Bun.file(new URL("../../frontends/benchmark/app.js", import.meta.url)).text();
   const fn = frontend.slice(frontend.indexOf("function grafanaRunUrl"), frontend.indexOf("function renderJob"));
-  const urlFor = new Function(fn + "; return grafanaRunUrl;")();
+  const urlFor = new Function('basePath', fn + "; return grafanaRunUrl;")('');
   const live = new URL(urlFor(job()), "http://localhost:8081");
   expect(live.searchParams.get("var-run_id")).toBe("example-run");
   expect(live.searchParams.get("to")).toBe("now");
   const finished = new URL(urlFor({ ...job(), finishedAt: "2026-01-01T00:01:00Z" }), "http://localhost:8081");
   expect(finished.searchParams.get("to")).toBe(String(Date.parse("2026-01-01T00:01:00Z") + 10000));
+  const cloudUrlFor = new Function('basePath', fn + "; return grafanaRunUrl;")('/cloud');
+  expect(new URL(cloudUrlFor(job()), "http://localhost:8081").pathname).toBe("/cloud/grafana/d/zoo-benchmarks/zoo-benchmarks");
 });
 
 // Optional transport check with real k6 and a temporary local metrics receiver.
